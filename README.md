@@ -99,7 +99,9 @@ v2_phases, open_items, plan_cache, history, comments, inbox, signin_links, guest
 **Seed import** (Settings → Import a seed, or `POST /api/import`, Editor only): the handoff's `schedule-seed.json`,
 optionally wrapped as `{ "seed": …, "extras": { "open_items": [...], "done_segments": {...}, "sections": {...},
 "section_order": [...] } }`. It is idempotent: the same file twice is a no-op, and rows that already exist are never
-overwritten. **The real seed is not in this repository** (it holds internal plans; this repository is public).
+overwritten. Without a session (first setup), `node scripts/import-seed.mjs <seed.json> [--extras extras.json]` runs the
+same import with `wrangler d1 execute --remote` (`--env staging`, `--local`, `--dry-run`); production was seeded this
+way on 10 Dec 2026. **The real seed is not in this repository** (it holds internal plans; this repository is public).
 `test/fixtures/seed-fictional.json` is a fictional copy with the same structure, efforts, dates and dependencies. The
 reference scheduler gives the same finals on it.
 
