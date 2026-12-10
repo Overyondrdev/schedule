@@ -35,8 +35,8 @@ export async function signInAs(context, email) {
 }
 
 /** A new page signed in as this person (the people picker, another site, is answered here). */
-export async function pageAs(browser, email, { viewport = { width: 1280, height: 900 }, colorScheme = 'light' } = {}) {
-  const context = await browser.newContext({ baseURL: BASE, viewport, colorScheme, ...proxy });
+export async function pageAs(browser, email, { viewport = { width: 1280, height: 900 }, colorScheme = 'light', deviceScaleFactor = 1 } = {}) {
+  const context = await browser.newContext({ baseURL: BASE, viewport, colorScheme, deviceScaleFactor, ...proxy });
   await context.route(/https:\/\/auth\.overyondrdev\.com\/people-picker\.js/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
   if (email) await signInAs(context, email);
   const page = await context.newPage();

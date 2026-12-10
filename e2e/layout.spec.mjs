@@ -6,21 +6,14 @@ import { expectCleanLayout } from './layout.mjs';
 import { P, pageAs, reset, settle } from './helpers.mjs';
 
 const WIDTHS = [375, 768, 1280, 1440];
-const PAGES = ['/', '/today', '/table', '/v2', '/questions', '/history'];
+const PAGES = ['/', '/today', '/table', '/v2', '/questions', '/history', '/members', '/settings'];
 const SHOTS = process.env.E2E_SHOTS || '';
 test.beforeAll(async () => { await reset(); });
 
 for (const scheme of ['light', 'dark']) {
   for (const width of WIDTHS) {
     test(`clean layout at ${width}px (${scheme})`, async ({ browser }) => {
-      const page = await pageAs(browser, P.owner, { viewport: { width, height: 900 }, colorScheme: scheme });
-      if (SHOTS) await page.context().close();
-      const p = SHOTS ? await (await browser.newContext({ baseURL: page.context()._options?.baseURL, viewport: { width, height: 900 }, colorScheme: scheme, deviceScaleFactor: 2 })).newPage() : page;
-      if (SHOTS) {
-        const { signInAs } = await import('./helpers.mjs');
-        await p.context().route(/https:\/\/auth\.overyondrdev\.com\/people-picker\.js/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
-        await signInAs(p.context(), P.owner);
-      }
+      const p = await pageAs(browser, P.owner, { viewport: { width, height: 900 }, colorScheme: scheme, deviceScaleFactor: SHOTS ? 2 : 1 });
       for (const path of PAGES) {
         await p.goto(path);
         await settle(p);

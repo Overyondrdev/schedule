@@ -56,7 +56,8 @@ test('guest: signs in with their email, views and comments, never edits; the own
   await owner.goto('/members');
   await settle(owner);
   await expect(owner.locator('#m-email')).toBeVisible();
-  await owner.getByRole('button', { name: 'Sign out this device' }).first().click();
+  await owner.getByRole('button', { name: 'Sign out this device' }).first().focus();
+  await owner.keyboard.press('Enter');
   await expect(owner.locator('.toast').last()).toContainText('signed out');
   await g.goto('/');
   await expect(g.getByRole('heading', { name: 'Please sign in again' })).toBeVisible();

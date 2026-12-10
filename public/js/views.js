@@ -168,6 +168,7 @@ export async function membersView(main) {
   let d;
   try { d = await api('members'); } catch (e) { fail(e); return; }
   const lanes = state.data.people;
+  const transport = { resend: 'email through Resend', cloudflare: 'email through Cloudflare Email Routing, verified addresses only', outbox: 'staging keeps emails in the Outbox', off: 'not set up yet' }[d.email_transport];
   const role = (m) => (m.owner ? 'Editor (owner)' : m.role === 'contributor' ? `Contributor · ${personName(m.lane)}’s lane` : m.role === 'editor' ? 'Editor (staging)' : 'Viewer');
   render(main, html`${pageHead('Members', 'Who can open the schedule', 'Only these people can open it. Everyone can comment; contributors can also send deliveries on their own lane for you to confirm. Only you change the schedule.')}
 <div class="table-wrap" tabindex="0" role="region" aria-label="Members"><table class="tbl members">

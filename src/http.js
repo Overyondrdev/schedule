@@ -24,7 +24,7 @@ export function csrfProblem(request, env, { header = true } = {}) {
 export const COMMON = {
   'x-content-type-options': 'nosniff',
   'x-robots-tag': 'noindex, nofollow',
-  'referrer-policy': 'no-referrer',
+  'referrer-policy': 'same-origin',
   'permissions-policy': 'camera=(), microphone=(), geolocation=(), payment=()',
 };
 

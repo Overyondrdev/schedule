@@ -11,6 +11,8 @@ test('signed out: pages redirect (302) to the sign-in page (Google for staff, em
   const signin = await call(env, '/signin?return=%2Ftable', { as: null });
   assert.match(signin.text, /href="https:\/\/auth\.overyondrdev\.com\/login\?return=https%3A%2F%2Fschedule\.overyondrdev\.com%2Ftable"/);
   assert.match(signin.text, /Your email address/);
+  // Not no-referrer: with it, browsers send "Origin: null" on form posts and the sign-in form would be refused.
+  assert.equal(signin.res.headers.get('referrer-policy'), 'same-origin');
   assert.equal((await call(env, '/api/schedule', { as: null })).status, 401);
   assert.equal((await call(env, '/robots.txt', { as: null })).status, 200);
 });
