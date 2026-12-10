@@ -143,3 +143,10 @@ test('optional email confirmation (owner setting, off by default): same answer f
     assert.deepEqual(calls[0][1].to, [GUEST]);
   } finally { globalThis.fetch = realFetch; }
 });
+
+test('a guest on ACCESS_EMAILS can sign in before anyone else has ever opened the schedule', async () => {
+  const { makeEnv } = await import('./helpers.js');
+  const env = await makeEnv();
+  const r = await signIn(env, GUEST);
+  assert.equal(r.status, 303);
+});
