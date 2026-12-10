@@ -1,0 +1,194 @@
+// The Yondr Brand Schedule app: one page, plain ES modules. Routes:
+//   /           Timeline (the Gantt chart, warnings, what-if)      /today      Today, per person
+//   /table      Requested vs planned                               /v2         Website V2 plan
+//   /questions  Open questions and the inbox                       /history    Every change
+//   /members    Who has access (Editor)                            /settings   Calendar, people, key dates (Editor)
+import { computePlan } from './js/engine.js';
+import { $, $$, api, changed, dialog, fail, fmt, html, icon, isEditor, loadSchedule, onChange, personName, raw, render, scenarioModel, shownPlan, state, taskById, todayIso, toast, wd } from './js/core.js';
+import { openMilestone, openOpenItem, openTask, openV2 } from './js/detail.js';
+import { ganttMarkup, legend, ZOOM } from './js/timeline.js';
+import { historyView, membersView, questionsView, reorderDialog, settingsView, tableView, todayView, v2View } from './js/views.js';
+
+const main = $('#main');
+const pref = (k, d) => { try { return localStorage.getItem(k) || d; } catch { return d; } };
+const setPref = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
+let zoom = pref('zoom', window.matchMedia('(max-width: 640px)').matches ? 'compact' : 'standard');
+
+// ---------------------------------------------------------------- theme (system / light / dark)
+function applyTheme(t) {
+  if (t === 'light' || t === 'dark') document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme;
+  const b = $('#theme-btn');
+  if (b) { b.setAttribute('aria-label', `Theme: ${t === 'light' ? 'light' : t === 'dark' ? 'dark' : 'same as your device'}`); render(b, icon(t === 'dark' ? 'moon' : t === 'light' ? 'sun' : 'contrast')); }
+}
+applyTheme(pref('theme', 'system'));
+$('#theme-btn').addEventListener('click', () => {
+  const next = { system: 'light', light: 'dark', dark: 'system' }[pref('theme', 'system')];
+  setPref('theme', next); applyTheme(next);
+  toast(`Theme: ${next === 'system' ? 'same as your device' : next}.`);
+});
+
+// ---------------------------------------------------------------- routing
+const ROUTES = {
+  '/': ['Timeline', timelineView], '/today': ['Today', (m) => todayView(m)], '/table': ['Requested vs planned', (m) => tableView(m)],
+  '/v2': ['Website V2', v2View], '/questions': ['Questions', questionsView], '/history': ['History', historyView],
+  '/members': ['Members', membersView], '/settings': ['Settings', settingsView],
+};
+function route() {
+  let path = location.pathname.replace(/\/+$/, '') || '/';
+  if ((path === '/members' || path === '/settings') && !isEditor()) path = '/';
+  const [title, view] = ROUTES[path] || ROUTES['/'];
+  document.title = `${title} · Brand Schedule`;
+  $$('.nav a').forEach((a) => { if (a.getAttribute('href') === path) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
+  main.onclick = null;
+  view(main);
+  const t = $('#page-title', main);
+  if (t && route.moved) t.focus({ preventScroll: true });
+  route.moved = true;
+  const item = location.hash.match(/^#item=(.+)$/);
+  if (item && taskById(decodeURIComponent(item[1]))) openTask(decodeURIComponent(item[1]));
+}
+export function go(path) { history.pushState(null, '', path); window.scrollTo(0, 0); route(); }
+document.addEventListener('click', (e) => {
+  const a = e.target.closest('a[data-nav], .nav a');
+  if (!a || e.metaKey || e.ctrlKey || e.shiftKey || a.target === '_blank') return;
+  const url = new URL(a.href);
+  if (url.origin !== location.origin) return;
+  e.preventDefault();
+  document.querySelectorAll('dialog[open]').forEach((d) => d.close());
+  history.pushState(null, '', url.pathname + url.hash);
+  window.scrollTo(0, 0);
+  route();
+});
+window.addEventListener('popstate', route);
+
+// ---------------------------------------------------------------- timeline page
+function warnings(plan) {
+  const data = state.data;
+  const over = plan.warnings.filter((w) => w.type === 'overbooked');
+  const unsched = plan.warnings.filter((w) => w.type === 'unscheduled');
+  const proposals = data.actuals.filter((a) => a.status === 'proposed');
+  const open = data.open_items.filter((o) => !o.resolved_at);
+  return html`
+${over.map((o) => html`<div class="alert bad" role="alert">${icon('alert')}<div><b>${personName(o.person)} is overbooked ${fmt(o.from)} – ${fmt(o.to)}.</b>
+<span>${o.demand} days of work planned for ${o.available} working days.<span class="ob-weeks"> ${o.weeks.map((w) => `Week of ${fmt(w.week)}: ${w.demand} for ${w.available}`).join(' · ')}.</span></span></div></div>`)}
+${unsched.length ? html`<div class="alert bad">${icon('alert')}<div><b>${unsched.length} ${unsched.length === 1 ? 'asset can’t' : 'assets can’t'} be scheduled.</b> <span>${unsched.map((u) => (taskById(u.task) || {}).name).join(', ')}: a dependency is never met.</span></div></div>` : ''}
+${proposals.length && isEditor() ? html`<div class="alert info">${icon('check')}<div><b>${proposals.length} ${proposals.length === 1 ? 'delivery' : 'deliveries'} to confirm.</b> ${proposals.map((p) => html`<button type="button" class="link" data-open="${p.task_id}">${(taskById(p.task_id) || {}).name}</button> `)}</div></div>` : ''}
+${open.length ? html`<div class="alert warn">${icon('flag')}<div><b>${open.length} open ${open.length === 1 ? 'item' : 'items'} to confirm with the VP of Brand.</b> <span class="oi-list">${open.slice(0, 5).map((o) => html`<button type="button" class="link" data-open-item="${o.id}">${o.title}</button> · `)}</span><a href="/questions" data-nav>See all questions</a></div></div>` : ''}`;
+}
+
+function scenarioBar() {
+  const s = state.scenario;
+  if (!s) return '';
+  const base = state.plan;
+  const moved = Object.keys(s.plan.tasks).filter((id) => base.tasks[id] && base.tasks[id].final !== s.plan.tasks[id].final);
+  return html`<div class="scenario" role="region" aria-label="What-if">
+<div><b>What-if.</b> Nothing here is saved. ${s.ops.length ? html`${s.ops.length} ${s.ops.length === 1 ? 'change' : 'changes'} · ${moved.length} final ${moved.length === 1 ? 'date moves' : 'dates move'} (marked on the timeline).` : 'Open any item and edit it, or reorder a queue, to see what would move.'}</div>
+<ul class="plain small">${s.ops.map((o, i) => html`<li>${o.label || o.type} <button type="button" class="link sm" data-undo-op="${i}">Remove</button></li>`)}</ul>
+<div class="row"><button type="button" class="btn sm" data-end-scenario>End what-if</button></div></div>`;
+}
+
+function hero() {
+  const plan = shownPlan();
+  const finals = Object.values(plan.tasks).map((p) => p.final || p.end).filter(Boolean).sort();
+  const firstMonth = fmt('2026-12-01', { month: 'short', year: 'numeric' });
+  const last = finals[finals.length - 1];
+  const s = state.data.settings;
+  const hol = (s.holidays || []).slice().sort();
+  const assets = state.data.tasks.filter((t) => t.kind === 'asset').length;
+  return html`<header class="hero"><div class="wrap">
+<p class="eb">${s.title} · ${firstMonth} – ${last ? fmt(last, { month: 'short', year: 'numeric' }) : ''}${s.as_of ? ` · Updated ${fmt(lastChange() || s.as_of)}` : ''}</p>
+<h1 id="page-title" tabindex="-1">Every asset gets two rounds of feedback, one day each, then a final file.</h1>
+<p>${assets} assets planned across ${state.data.people.length} people; every date comes from the plan and moves when something changes.${hol.length ? ` Office closed ${fmt(hol[0])} – ${fmt(hol[hol.length - 1])}.` : ''}</p></div></header>`;
+}
+const lastChange = () => state.data.tasks.map((t) => (t.updated_at || '').slice(0, 10)).filter(Boolean).sort().pop() || null;
+
+function timelineView(m) {
+  const plan = shownPlan();
+  const before = state.scenario ? state.plan : null;
+  render(m, html`${hero()}<div class="band"><div class="wrap">
+<div class="warnings">${warnings(plan)}</div>${scenarioBar()}
+<div class="toolbar tl-tools" role="toolbar" aria-label="Timeline">
+<div class="seg" role="group" aria-label="Zoom">${Object.keys(ZOOM).map((z) => html`<button type="button" class="seg-btn" aria-pressed="${z === zoom}" data-zoom="${z}">${z[0].toUpperCase() + z.slice(1)}</button>`)}</div>
+<button type="button" class="btn sm" data-jump>${icon('today')} Today</button>
+<button type="button" class="btn sm" data-scenario aria-pressed="${!!state.scenario}">${icon('sliders')} What-if</button>
+<span class="spacer"></span>
+<button type="button" class="btn sm" data-print>${icon('print')} Print</button><a class="btn sm" href="/api/export.csv" download>${icon('download')} CSV</a></div>
+${legend()}
+<div class="gscroll" tabindex="0" role="region" aria-label="Timeline, scrolls sideways">${ganttMarkup({ zoom, before })}</div>
+<p class="note">Designers work on other assets during each feedback day, so feedback costs calendar time but not design time. Feedback that comes in late moves that asset’s dates by the same amount. After round 2, only fixes go into the final file, no new direction.${(state.data.settings.flagged || []).length ? ` ${state.data.settings.flagged.map((f) => `${f.name} (${fmt(f.date)})`).join(' and ')} ${state.data.settings.flagged.length === 1 ? 'counts' : 'count'} as working days.` : ''}</p>
+</div></div>`);
+  const sc = $('.gscroll', m);
+  const todayX = () => { const l = $('.vl.today', m); return l ? (parseFloat(l.style.left) / 100) * ($('.gantt .gt', m).offsetWidth) : 0; };
+  requestAnimationFrame(() => { sc.scrollLeft = Math.max(0, todayX() - 3 * 5 * (ZOOM[zoom] || 24)); });
+  m.onclick = async (e) => {
+    const b = e.target.closest('[data-open],[data-reorder],[data-milestone],[data-zoom],[data-jump],[data-scenario],[data-print],[data-end-scenario],[data-undo-op],[data-open-item]');
+    if (!b) return;
+    if (b.dataset.open) openTask(b.dataset.open);
+    else if (b.dataset.openItem) openOpenItem(b.dataset.openItem);
+    else if (b.dataset.reorder) reorderDialog(b.dataset.reorder);
+    else if (b.dataset.milestone) openMilestone(b.dataset.milestone);
+    else if (b.dataset.zoom) { zoom = b.dataset.zoom; setPref('zoom', zoom); timelineView(m); }
+    else if (b.hasAttribute('data-jump')) sc.scrollTo({ left: Math.max(0, todayX() - 3 * 5 * (ZOOM[zoom] || 24)), behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+    else if (b.hasAttribute('data-scenario') || b.hasAttribute('data-end-scenario')) {
+      if (state.scenario) { state.scenario = null; toast('What-if ended. Showing the saved plan.'); } else { state.scenario = { ops: [], plan: state.plan }; toast('What-if on: try changes; nothing is saved.'); }
+      timelineView(m);
+    } else if (b.dataset.undoOp) { state.scenario.ops.splice(Number(b.dataset.undoOp), 1); changed('scenario'); }
+    else if (b.hasAttribute('data-print')) window.print();
+  };
+}
+
+// ---------------------------------------------------------------- header: who, inbox, sign out
+function header() {
+  const me = state.me;
+  $('#who-name').textContent = me.name || me.email;
+  $('#who-role').textContent = me.editor ? 'Editor' : me.role === 'contributor' ? `Contributor · ${personName(me.lane)}` : 'Viewer';
+  $$('[data-editor-only]').forEach((el) => { el.hidden = !me.editor; });
+  const n = me.unread || 0;
+  const badge = $('#inbox-count');
+  badge.textContent = n > 99 ? '99+' : String(n);
+  badge.hidden = !n;
+  $('#inbox-link').setAttribute('aria-label', n ? `Questions, ${n} unread` : 'Questions');
+  const out = $('#signout');
+  if (me.via === 'guest') {
+    render(out, html`<form method="post" action="/signout"><button type="submit" class="btn sm">Sign out</button></form>`);
+  } else {
+    render(out, html`<a class="btn sm" href="https://auth.overyondrdev.com/logout?return=${encodeURIComponent(`${location.origin}/`)}">Sign out</a>`);
+  }
+}
+
+onChange((what) => {
+  if (what === 'inbox') header();
+  if (what === 'scenario' && state.scenario) {
+    state.scenario.plan = computePlan(scenarioModel());
+    if ((location.pathname.replace(/\/+$/, '') || '/') === '/') timelineView(main);
+  }
+  if (what === 'schedule' && (location.pathname.replace(/\/+$/, '') || '/') === '/' && !document.querySelector('dialog[open] form')) timelineView(main);
+});
+
+// ---------------------------------------------------------------- boot
+async function boot() {
+  state.today = todayIso();
+  try {
+    [state.me] = await Promise.all([api('me'), loadSchedule()]);
+  } catch (e) {
+    render(main, html`<div class="wrap band"><div class="empty"><h1 id="page-title">The schedule didn’t load</h1><p>${e.message}</p><button type="button" class="btn primary" id="retry">Try again</button></div></div>`);
+    $('#retry').addEventListener('click', () => location.reload());
+    return;
+  }
+  header();
+  document.body.classList.toggle('is-editor', isEditor());
+  route();
+  // Keep the badge and the data fresh while the page stays open (quietly; every 2 minutes, only when visible).
+  setInterval(async () => {
+    if (document.hidden || document.querySelector('dialog[open]')) return;
+    try {
+      const me = await api('me');
+      const fresh = await api('schedule');
+      if (fresh.settings.revision !== state.data.settings.revision || JSON.stringify(fresh.comment_counts) !== JSON.stringify(state.data.comment_counts)) await loadSchedule();
+      if (me.unread !== state.me.unread) { state.me = me; header(); }
+    } catch { /* offline for a moment */ }
+  }, 120_000);
+}
+boot();
+
+export { dialog, fail, openV2, raw, wd };
