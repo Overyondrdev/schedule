@@ -21,6 +21,7 @@
 // (guest_sessions). It is ROLLING: every visit renews it, and it ends only after IDLE_DAYS without a visit, or when the
 // Editor signs the device out in Members (or removes the person). Every request also checks the person is still an
 // active guest member. The Yondr session (yondr_session) is never involved.
+import { syncAccessList } from './auth.js';
 import { isAllowedOrigin } from './http.js';
 import { mailTransport, sendMail } from './mail.js';
 import { esc, page } from './pages.js';
@@ -51,6 +52,7 @@ export function deviceLabel(ua = '') {
 
 const activeGuest = async (env, email) => {
   if (!email || isStaffEmail(email, env)) return null;
+  await syncAccessList(env); // the ACCESS_EMAILS people, even before anyone has signed in
   return env.DB.prepare('SELECT email, name FROM members WHERE email = ? AND removed_at IS NULL').bind(email).first();
 };
 
