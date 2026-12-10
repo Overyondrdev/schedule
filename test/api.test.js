@@ -1,0 +1,215 @@
+// The Worker end to end (fake D1): sign-in gate, access list, roles, the schedule API, history, comments, import.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { call, DESIGNER, GUEST, makeEnv, NOBODY, OWNER, SEED, seeded, VIEWER } from './helpers.js';
+
+test('signed out: pages redirect (302) to the sign-in page (Google for staff, email for guests), the API answers 401', async () => {
+  const env = await makeEnv();
+  const page = await call(env, '/table', { as: null });
+  assert.equal(page.status, 302);
+  assert.equal(page.res.headers.get('location'), '/signin?return=%2Ftable');
+  const signin = await call(env, '/signin?return=%2Ftable', { as: null });
+  assert.match(signin.text, /href="https:\/\/auth\.overyondrdev\.com\/login\?return=https%3A%2F%2Fschedule\.overyondrdev\.com%2Ftable"/);
+  assert.match(signin.text, /Your email address/);
+  // Not no-referrer: with it, browsers send "Origin: null" on form posts and the sign-in form would be refused.
+  assert.equal(signin.res.headers.get('referrer-policy'), 'same-origin');
+  assert.equal((await call(env, '/api/schedule', { as: null })).status, 401);
+  assert.equal((await call(env, '/robots.txt', { as: null })).status, 200);
+});
+
+test('a Yondr account that is not on the schedule gets the polite no-access page', async () => {
+  const env = await seeded();
+  const r = await call(env, '/', { as: NOBODY });
+  assert.equal(r.status, 403);
+  assert.match(r.text, /You don’t have access to this page/);
+  assert.match(r.res.headers.get('content-security-policy'), /default-src 'none'/);
+  assert.equal((await call(env, '/api/schedule', { as: NOBODY })).status, 403);
+});
+
+test('ACCESS_EMAILS people get in as Viewers; OWNER_EMAILS is the Editor', async () => {
+  const env = await seeded();
+  const v = await call(env, '/api/me', { as: VIEWER });
+  assert.equal(v.status, 200);
+  assert.equal(v.data.role, 'viewer');
+  const o = await call(env, '/api/me', { as: OWNER });
+  assert.equal(o.data.editor, true);
+  assert.ok(o.data.members.some((m) => m.email === GUEST && m.kind === 'guest'), 'ACCESS_EMAILS is lower-cased');
+  const page = await call(env, '/', { as: VIEWER });
+  assert.equal(page.status, 200);
+  assert.match(page.res.headers.get('content-security-policy'), /script-src 'self' https:\/\/auth\.overyondrdev\.com;/);
+});
+
+test('import is idempotent and the stored plan matches the seed', async () => {
+  const env = await seeded();
+  const again = await call(env, '/api/import', { method: 'POST', as: OWNER, body: { seed: SEED } });
+  assert.equal(again.data.already, true);
+  const s = await call(env, '/api/schedule', { as: VIEWER });
+  const byName = Object.fromEntries(s.data.tasks.filter((t) => t.kind === 'asset').map((t) => [t.name, s.data.plan.tasks[t.id].final]));
+  assert.deepEqual(byName, SEED.expected_output_for_tests.finals);
+  assert.ok(s.data.plan.warnings.some((w) => w.type === 'overbooked' && w.person === 'vp'));
+  const row = env.DB.sqlite.prepare('SELECT revision FROM plan_cache').get();
+  assert.equal(Number(row.revision), s.data.settings.revision, 'the plan is stored for the current revision');
+});
+
+test('only the Editor changes the schedule', async () => {
+  const env = await seeded();
+  assert.equal((await call(env, '/api/tasks/booth', { method: 'PATCH', as: VIEWER, body: { priority: 1 } })).status, 403);
+  assert.equal((await call(env, '/api/lanes/tess/order', { method: 'PUT', as: VIEWER, body: { order: [] } })).status, 403);
+  assert.equal((await call(env, '/api/settings', { method: 'PATCH', as: VIEWER, body: { holidays: [] } })).status, 403);
+  assert.equal((await call(env, '/api/members', { as: VIEWER })).status, 403);
+  assert.equal((await call(env, '/api/tasks/booth/actuals', { method: 'POST', as: VIEWER, body: { phase: 'round1', event: 'delivered', date: '2026-12-18' } })).status, 403);
+});
+
+test('CSRF: a change without the header or from another origin is refused', async () => {
+  const env = await seeded();
+  assert.equal((await call(env, '/api/tasks/booth', { method: 'PATCH', as: OWNER, body: { note: 'x' }, csrf: false })).status, 403);
+  assert.equal((await call(env, '/api/tasks/booth', { method: 'PATCH', as: OWNER, body: { note: 'x' }, origin: 'https://evil.example' })).status, 403);
+});
+
+test('marking a round delivered late shifts dependants and logs the moves in history', async () => {
+  const env = await seeded();
+  const before = (await call(env, '/api/schedule', { as: OWNER })).data.plan;
+  const r = await call(env, '/api/tasks/entm/actuals', { method: 'POST', as: OWNER, body: { phase: 'round1', event: 'delivered', date: '2027-02-08', link: 'https://drive.example/round1' } });
+  assert.equal(r.status, 201);
+  assert.ok(r.data.moves.some((m) => m.id === 'entfly' && m.field === 'final' && m.days > 0));
+  const after = (await call(env, '/api/schedule', { as: VIEWER })).data.plan;
+  assert.ok(after.tasks.comm.final > before.tasks.comm.final);
+  const h = await call(env, '/api/history?target_type=task&target_id=entm', { as: VIEWER });
+  assert.match(h.data.items[0].summary, /Round 1 delivered Feb 8/);
+  assert.ok(h.data.items[0].moves.some((m) => m.id === 'comm'));
+  assert.equal(h.data.items[0].actor, OWNER);
+});
+
+test('feedback needs a delivered round; feedback late moves the asset', async () => {
+  const env = await seeded();
+  assert.equal((await call(env, '/api/tasks/entm/actuals', { method: 'POST', as: OWNER, body: { phase: 'round1', event: 'feedback_received', date: '2027-01-29' } })).status, 400);
+  await call(env, '/api/tasks/entm/actuals', { method: 'POST', as: OWNER, body: { phase: 'round1', event: 'delivered', date: '2027-01-27' } });
+  const a = (await call(env, '/api/schedule', { as: OWNER })).data.plan.tasks.entm.final;
+  const late = await call(env, '/api/tasks/entm/actuals', { method: 'POST', as: OWNER, body: { phase: 'round1', event: 'feedback_late', date: '2027-02-01' } });
+  assert.equal(late.status, 201);
+  const b = (await call(env, '/api/schedule', { as: OWNER })).data.plan.tasks.entm.final;
+  assert.ok(b > a);
+});
+
+test('a contributor proposes "delivered" on their own lane; the Editor confirms with one click', async () => {
+  const env = await seeded();
+  await call(env, `/api/members/${encodeURIComponent(DESIGNER)}`, { method: 'PATCH', as: OWNER, body: { role: 'contributor', lane: 'tess' } });
+  assert.equal((await call(env, '/api/tasks/inf/actuals', { method: 'POST', as: DESIGNER, body: { phase: 'round1', event: 'delivered', date: '2027-01-27' } })).status, 403, 'not their lane');
+  assert.equal((await call(env, '/api/tasks/booth/actuals', { method: 'POST', as: DESIGNER, body: { phase: 'round1', event: 'feedback_received', date: '2026-12-21' } })).status, 403, 'feedback is the Editor’s');
+  assert.equal((await call(env, '/api/tasks/booth', { method: 'PATCH', as: DESIGNER, body: { priority: 1 } })).status, 403, 'no plan data');
+  const before = (await call(env, '/api/schedule', { as: OWNER })).data.plan.tasks.booth.final;
+  const p = await call(env, '/api/tasks/booth/actuals', { method: 'POST', as: DESIGNER, body: { phase: 'round1', event: 'delivered', date: '2026-12-22', link: 'https://drive.example/booth' } });
+  assert.equal(p.data.status, 'proposed');
+  assert.equal((await call(env, '/api/schedule', { as: OWNER })).data.plan.tasks.booth.final, before, 'a proposal changes nothing');
+  const inbox = await call(env, '/api/inbox', { as: OWNER });
+  assert.equal(inbox.data.items[0].kind, 'proposal');
+  assert.equal((await call(env, `/api/actuals/${p.data.id}/confirm`, { method: 'POST', as: DESIGNER, body: {} })).status, 403);
+  const c = await call(env, `/api/actuals/${p.data.id}/confirm`, { method: 'POST', as: OWNER, body: {} });
+  assert.equal(c.status, 200);
+  assert.notEqual((await call(env, '/api/schedule', { as: OWNER })).data.plan.tasks.booth.final, before);
+  assert.equal((await call(env, '/api/inbox', { as: DESIGNER })).data.items[0].kind, 'confirmed');
+  // An attachment on their round needs no confirmation and moves nothing.
+  const up = await call(env, '/api/tasks/booth/files?name=proof.pdf', { method: 'POST', as: DESIGNER, raw: new Uint8Array([37, 80, 68, 70]), headers: { 'content-type': 'application/pdf' } });
+  assert.equal(up.status, 201);
+  const att = await call(env, '/api/tasks/booth/actuals', { method: 'POST', as: DESIGNER, body: { phase: 'round2', event: 'attachment', date: '2026-12-23', file_id: up.data.id } });
+  assert.equal(att.data.status, 'confirmed');
+  const f = await call(env, `/files/${up.data.id}`, { as: VIEWER });
+  assert.equal(f.status, 200);
+  assert.match(f.res.headers.get('content-disposition'), /attachment/);
+  assert.equal((await call(env, `/files/${up.data.id}`, { as: NOBODY })).status, 403);
+});
+
+test('reorder a queue: saved, logged with moves; a bad order is refused', async () => {
+  const env = await seeded();
+  const s = (await call(env, '/api/schedule', { as: OWNER })).data;
+  const lane = s.tasks.filter((t) => t.owner === 'tess' && t.kind === 'asset').sort((a, b) => a.priority - b.priority).map((t) => t.id);
+  assert.equal((await call(env, '/api/lanes/tess/order', { method: 'PUT', as: OWNER, body: { order: lane.slice(1) } })).status, 400);
+  const order = ['gl', ...lane.filter((x) => x !== 'gl')];
+  const r = await call(env, '/api/lanes/tess/order', { method: 'PUT', as: OWNER, body: { order } });
+  assert.equal(r.status, 200);
+  assert.ok(r.data.moves.some((m) => m.id === 'gl' && m.days < 0));
+  const h = await call(env, '/api/history?limit=1', { as: VIEWER });
+  assert.match(h.data.items[0].summary, /Reordered Tess Tomlin’s queue/);
+});
+
+test('editing validates input, refuses dependency loops, and moving a start moves the lane', async () => {
+  const env = await seeded();
+  assert.equal((await call(env, '/api/tasks/booth', { method: 'PATCH', as: OWNER, body: { effort: { round1: 1.3 } } })).status, 400);
+  assert.equal((await call(env, '/api/tasks/entm', { method: 'PATCH', as: OWNER, body: { depends_on: [{ task: 'entfly', type: 'after_final' }] } })).status, 400);
+  const before = (await call(env, '/api/schedule', { as: OWNER })).data.plan.tasks;
+  const r = await call(env, '/api/people/sr_designer', { method: 'PATCH', as: OWNER, body: { start: '2027-01-25' } });
+  assert.equal(r.status, 200);
+  const after = (await call(env, '/api/schedule', { as: OWNER })).data;
+  assert.equal(after.tasks.find((t) => t.id === 'onb').fixed.start, '2027-01-25');
+  assert.equal(after.tasks.find((t) => t.id === 'inf').earliest_start, '2027-02-01');
+  assert.ok(after.plan.tasks.inf.final > before.inf.final);
+});
+
+test('comments: threads, @mentions to the inbox, replies, the owner adjusts from a thread and it resolves with a link', async () => {
+  const env = await seeded();
+  const q = await call(env, '/api/comments', { method: 'POST', as: VIEWER, body: { target_type: 'task', target_id: 'booth', part: 'round2', body: 'Can Round 2 move a day earlier? @Ada Owner', mentions: [OWNER, 'someone@overyondr.com'] } });
+  assert.equal(q.status, 201);
+  assert.deepEqual(q.data.mentions, [OWNER], 'only people with access can be mentioned');
+  const ownerInbox = (await call(env, '/api/inbox', { as: OWNER })).data.items;
+  assert.ok(ownerInbox.some((n) => n.kind === 'mention'));
+  const reply = await call(env, '/api/comments', { method: 'POST', as: OWNER, body: { target_type: 'task', target_id: 'booth', parent_id: q.data.id, body: 'Looking at it.' } });
+  assert.equal(reply.status, 201);
+  assert.ok((await call(env, '/api/inbox', { as: VIEWER })).data.items.some((n) => n.kind === 'reply'));
+  const qs = await call(env, '/api/questions', { as: OWNER });
+  assert.equal(qs.data.threads.length, 1);
+  assert.equal(qs.data.threads[0].target_name, 'Expo booth materials');
+  assert.equal((await call(env, `/api/comments/${q.data.id}/resolve`, { method: 'POST', as: NOBODY, body: {} })).status, 403);
+  // "Adjust this item": the edit carries the thread, and saving resolves it with a link to the change.
+  const adj = await call(env, '/api/tasks/booth', { method: 'PATCH', as: OWNER, body: { effort: { round1: 2, round2: 1, final: 0.5 }, resolve_comment: q.data.id } });
+  assert.equal(adj.data.resolved, q.data.id);
+  const list = (await call(env, '/api/comments?target_type=task&target_id=booth', { as: VIEWER })).data.items;
+  const root = list.find((c) => c.id === q.data.id);
+  assert.ok(root.resolved_at);
+  assert.equal(root.resolution_history_id, adj.data.history_id);
+  assert.equal((await call(env, '/api/questions', { as: OWNER })).data.threads.length, 0);
+  // Open items show as flags until resolved.
+  assert.equal(qs.data.open_items.length, 0, 'the fictional seed has none; the import adds them from extras');
+});
+
+test('milestones, V2 phases and open items take comments; open items resolve', async () => {
+  const env = await seeded();
+  await call(env, '/api/import', { method: 'POST', as: OWNER, body: { seed: SEED, extras: { open_items: [{ title: 'Who owns copy?', body: 'Website V2' }] } } });
+  const qs = await call(env, '/api/questions', { as: VIEWER });
+  assert.equal(qs.data.open_items.length, 1);
+  const id = qs.data.open_items[0].id;
+  assert.equal((await call(env, '/api/comments', { method: 'POST', as: VIEWER, body: { target_type: 'open_item', target_id: id, body: 'The writer?' } })).status, 201);
+  const sched = (await call(env, '/api/schedule', { as: VIEWER })).data;
+  assert.equal((await call(env, '/api/comments', { method: 'POST', as: VIEWER, body: { target_type: 'v2', target_id: sched.v2[0].id, body: 'Shortlist ready?' } })).status, 201);
+  assert.equal((await call(env, '/api/comments', { method: 'POST', as: VIEWER, body: { target_type: 'milestone', target_id: sched.milestones[0].id, body: 'Fixed?' } })).status, 201);
+  assert.equal((await call(env, `/api/open-items/${id}`, { method: 'PATCH', as: OWNER, body: { resolved: true, resolution: 'The writer' } })).status, 200);
+  assert.equal((await call(env, '/api/questions', { as: VIEWER })).data.open_items.length, 0);
+});
+
+test('history of access changes is for the Editor only; CSV export works', async () => {
+  const env = await seeded();
+  await call(env, '/api/members', { method: 'POST', as: OWNER, body: { email: 'someone@overyondr.com', role: 'viewer' } });
+  const mine = await call(env, '/api/history?limit=5', { as: OWNER });
+  assert.ok(mine.data.items.some((h) => h.scope === 'access'));
+  const theirs = await call(env, '/api/history?limit=50', { as: VIEWER });
+  assert.ok(!theirs.data.items.some((h) => h.scope === 'access'));
+  const csv = await call(env, '/api/export.csv', { as: VIEWER });
+  assert.equal(csv.status, 200);
+  assert.match(csv.text.split('\r\n')[0], /^Section,Item,Owner/);
+});
+
+test('removing someone in-app sticks, even though they are on ACCESS_EMAILS', async () => {
+  const env = await seeded();
+  assert.equal((await call(env, `/api/members/${encodeURIComponent(VIEWER)}/remove`, { method: 'POST', as: OWNER, body: {} })).status, 200);
+  assert.equal((await call(env, '/api/me', { as: VIEWER })).status, 403);
+  assert.equal((await call(env, `/api/members/${encodeURIComponent(OWNER)}/remove`, { method: 'POST', as: OWNER, body: {} })).status, 400, 'the owner can’t be removed');
+  assert.equal((await call(env, '/api/members', { method: 'POST', as: OWNER, body: { email: 'someone@overyondr.com', role: 'editor' } })).status, 201);
+  assert.equal((await call(env, '/api/me', { as: 'someone@overyondr.com' })).data.role, 'viewer', 'editor only comes from OWNER_EMAILS in production');
+});
+
+test('Ops health: token only, no personal data', async () => {
+  const env = await seeded();
+  assert.equal((await call(env, '/api/ops/health', { as: null })).status, 401);
+  const ok = await call(env, '/api/ops/health', { as: null, headers: { 'x-ops-token': env.OPS_HEALTH_TOKEN } });
+  assert.equal(ok.status, 200);
+  assert.deepEqual(Object.keys(ok.data).sort(), ['db_ms', 'ok']);
+});

@@ -1,0 +1,1 @@
+{ "name": "Yondr Brand Schedule", "short_name": "Brand Schedule", "start_url": "/", "display": "standalone", "background_color": "#FAFBF7", "theme_color": "#1C300B", "icons": [{ "src": "/icon.svg", "sizes": "any", "type": "image/svg+xml" }] }

@@ -1,0 +1,27 @@
+{
+  "name": "yondr-schedule",
+  "version": "1.0.0",
+  "description": "Yondr Brand Schedule: the private brand-asset delivery schedule at schedule.overyondrdev.com",
+  "private": true,
+  "license": "UNLICENSED",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12"
+  },
+  "scripts": {
+    "build": "node scripts/build-static.mjs",
+    "check": "npm run build && node scripts/check.mjs && node scripts/check-staging.mjs",
+    "test": "npm run build && node --test --no-warnings \"test/*.test.js\"",
+    "dev": "wrangler dev --env staging --local --port 8787 --local-upstream localhost:8787",
+    "deploy:dry": "wrangler deploy --dry-run --outdir .wrangler/dry-run",
+    "deploy": "npm run check && npm test && wrangler deploy",
+    "check:staging": "node scripts/check-staging.mjs",
+    "deploy:staging": "npm run check && npm test && wrangler deploy --env staging",
+    "e2e": "playwright test --config e2e/playwright.config.mjs",
+    "e2e:staging": "E2E_TARGET=staging playwright test --config e2e/playwright.config.mjs"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "wrangler": "^4.170.0"
+  }
+}

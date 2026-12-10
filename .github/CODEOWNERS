@@ -1,0 +1,6 @@
+# Deploy config, CI, sign-in and the shared session verifier need a web admin's review.
+/wrangler.jsonc          @Yondr-Chad
+/.github/                @Yondr-Chad
+/src/yondr-session.js    @Yondr-Chad
+/src/guest.js            @Yondr-Chad
+/src/auth.js             @Yondr-Chad

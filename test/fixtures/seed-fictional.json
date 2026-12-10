@@ -1,0 +1,1249 @@
+{
+ "meta": {
+  "title": "Sample brand asset delivery schedule (fictional)",
+  "as_of": "2026-12-10",
+  "timezone": "America/Los_Angeles",
+  "note": "Fictional sample for tests and staging. Names and notes are made up; structure matches the real seed."
+ },
+ "calendar": {
+  "working_days": "Mon-Fri",
+  "holidays": [
+   "2026-12-24",
+   "2026-12-25",
+   "2026-12-28",
+   "2026-12-29",
+   "2026-12-30",
+   "2026-12-31",
+   "2027-01-01"
+  ],
+  "counted_as_working_but_flag": [
+   "2027-01-18 MLK Day",
+   "2027-02-15 Presidents Day"
+  ],
+  "granularity": "half-day"
+ },
+ "rules": {
+  "path": [
+   "round1",
+   "feedback(1 working day)",
+   "round2",
+   "feedback(1 working day)",
+   "final"
+  ],
+  "max_feedback_rounds": 2,
+  "feedback_days": 1,
+  "feedback_is_calendar_only": "the owner works on other tasks during a feedback day",
+  "feedback_day": "the full working day after the round is delivered; work resumes the next day",
+  "scheduling": "per person, each half-day goes to the highest-priority task whose next phase is ready and whose dependencies are met"
+ },
+ "people": [
+  {
+   "id": "tess",
+   "name": "Tess Tomlin",
+   "role": "Freelance designer"
+  },
+  {
+   "id": "vp",
+   "name": "Olive Owner",
+   "role": "Head of Brand (also codes the website)"
+  },
+  {
+   "id": "sr_designer",
+   "name": "Sam Rivers",
+   "role": "Senior designer (new hire)",
+   "start": "2027-01-18",
+   "start_is_estimate": true
+  }
+ ],
+ "tasks_auto_scheduled": [
+  {
+   "id": "fly",
+   "name": "Spring Flyer",
+   "owner": "tess",
+   "note": "R1 Dec 4 · R2 Dec 11",
+   "effort_days": {
+    "round1": 0,
+    "round2": 0,
+    "final": 0.5
+   },
+   "earliest_start": null,
+   "in_progress": {
+    "current_phase": "final",
+    "ready_from": "2026-12-15"
+   },
+   "feedback_history": [
+    "2026-12-07",
+    "2026-12-14"
+   ],
+   "priority": 1,
+   "requested_date": "2026-12-11"
+  },
+  {
+   "id": "deck",
+   "name": "Spring Pitch Deck",
+   "owner": "tess",
+   "note": "R1 Dec 11 · sets the look",
+   "effort_days": {
+    "round1": 0,
+    "round2": 1.5,
+    "final": 0.5
+   },
+   "earliest_start": null,
+   "in_progress": {
+    "current_phase": "round2",
+    "ready_from": "2026-12-15"
+   },
+   "feedback_history": [
+    "2026-12-14"
+   ],
+   "priority": 2,
+   "requested_date": "2026-12-11"
+  },
+  {
+   "id": "booth",
+   "name": "Expo booth materials",
+   "owner": "tess",
+   "note": "Sample note",
+   "effort_days": {
+    "round1": 2.5,
+    "round2": 1,
+    "final": 0.5
+   },
+   "earliest_start": "2026-12-14",
+   "priority": 3
+  },
+  {
+   "id": "bett",
+   "name": "Customizable Event Flyer (Expo)",
+   "owner": "tess",
+   "note": "",
+   "effort_days": {
+    "round1": 2,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": "2026-12-14",
+   "priority": 4,
+   "requested_date": "2027-01-12"
+  },
+  {
+   "id": "pal",
+   "name": "Colour palette",
+   "owner": "tess",
+   "note": "Sample note",
+   "effort_days": {
+    "round1": 1.5,
+    "round2": 1,
+    "final": 0.5
+   },
+   "earliest_start": "2026-12-14",
+   "priority": 5,
+   "requested_date": "2027-01-08"
+  },
+  {
+   "id": "soc",
+   "name": "Social Share Template",
+   "owner": "tess",
+   "note": "",
+   "effort_days": {
+    "round1": 0.5,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": "2026-12-14",
+   "priority": 6,
+   "requested_date": "2027-01-12"
+  },
+  {
+   "id": "mxf",
+   "name": "Regional Flyer",
+   "owner": "tess",
+   "note": "",
+   "effort_days": {
+    "round1": 0.5,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": "2026-12-21",
+   "priority": 7,
+   "requested_date": "2027-01-08"
+  },
+  {
+   "id": "mxe",
+   "name": "Regional Editable Flyer",
+   "owner": "tess",
+   "note": "",
+   "effort_days": {
+    "round1": 0.5,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": "2026-12-21",
+   "depends_on": [
+    {
+     "task": "mxf",
+     "type": "after_round2_started"
+    }
+   ],
+   "priority": 8,
+   "requested_date": "2027-01-08"
+  },
+  {
+   "id": "mxd",
+   "name": "Regional Pitch Deck",
+   "owner": "tess",
+   "note": "",
+   "effort_days": {
+    "round1": 1.5,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": "2026-12-21",
+   "priority": 9,
+   "requested_date": "2027-01-08"
+  },
+  {
+   "id": "cs",
+   "name": "Case Study Template",
+   "owner": "tess",
+   "note": "",
+   "effort_days": {
+    "round1": 2,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": "2026-12-14",
+   "priority": 10,
+   "requested_date": "2027-01-11"
+  },
+  {
+   "id": "entm",
+   "name": "Studio Master Deck",
+   "owner": "tess",
+   "note": "",
+   "effort_days": {
+    "round1": 3,
+    "round2": 1.5,
+    "final": 0.5
+   },
+   "earliest_start": "2027-01-19",
+   "priority": 11
+  },
+  {
+   "id": "entfly",
+   "name": "Studio Flyer",
+   "owner": "tess",
+   "note": "",
+   "effort_days": {
+    "round1": 2,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": "2027-01-19",
+   "depends_on": [
+    {
+     "task": "entm",
+     "type": "after_round2_started"
+    }
+   ],
+   "priority": 12
+  },
+  {
+   "id": "comm",
+   "name": "Retail Master Deck",
+   "owner": "tess",
+   "note": "",
+   "effort_days": {
+    "round1": 2.5,
+    "round2": 1,
+    "final": 0.5
+   },
+   "earliest_start": "2027-01-19",
+   "depends_on": [
+    {
+     "task": "entm",
+     "type": "after_round2_started"
+    }
+   ],
+   "priority": 13
+  },
+  {
+   "id": "gl",
+   "name": "Full brand guidelines",
+   "owner": "tess",
+   "note": "Sample note",
+   "effort_days": {
+    "round1": 11,
+    "round2": 3,
+    "final": 1
+   },
+   "earliest_start": "2027-01-04",
+   "high_end_extra_days": 3,
+   "priority": 14
+  },
+  {
+   "id": "onb",
+   "name": "Onboarding",
+   "owner": "sr_designer",
+   "note": "No deliverable, no rounds",
+   "kind": "onboarding",
+   "fixed": {
+    "start": "2027-01-18",
+    "days": 5
+   }
+  },
+  {
+   "id": "inf",
+   "name": "Product Infographic",
+   "owner": "sr_designer",
+   "note": "",
+   "effort_days": {
+    "round1": 2,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": "2027-01-25",
+   "priority": 1,
+   "requested_date": "2027-01-31"
+  },
+  {
+   "id": "how",
+   "name": "\"How it works\" flyer",
+   "owner": "sr_designer",
+   "note": "",
+   "effort_days": {
+    "round1": 2,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": "2027-01-25",
+   "priority": 2,
+   "requested_date": "2027-01-31"
+  },
+  {
+   "id": "res",
+   "name": "Research one-pager",
+   "owner": "sr_designer",
+   "note": "",
+   "effort_days": {
+    "round1": 0.5,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": "2027-01-25",
+   "priority": 3
+  },
+  {
+   "id": "cat",
+   "name": "Master Product Catalog",
+   "owner": "sr_designer",
+   "note": "Sample note",
+   "effort_days": {
+    "round1": 12,
+    "round2": 2,
+    "final": 1
+   },
+   "earliest_start": "2027-02-01",
+   "high_end_extra_days": 5,
+   "priority": 4,
+   "requested_date": "2027-01-28"
+  },
+  {
+   "id": "entf",
+   "name": "Studio Case Study",
+   "owner": "sr_designer",
+   "note": "",
+   "effort_days": {
+    "round1": 0.5,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": null,
+   "priority": 5,
+   "depends_on": [
+    {
+     "task": "entm",
+     "type": "after_final"
+    }
+   ]
+  },
+  {
+   "id": "cmf",
+   "name": "Retail Flyer + Case Study",
+   "owner": "sr_designer",
+   "note": "",
+   "effort_days": {
+    "round1": 2,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": null,
+   "priority": 6,
+   "depends_on": [
+    {
+     "task": "comm",
+     "type": "after_final"
+    }
+   ]
+  },
+  {
+   "id": "op",
+   "name": "One-pager refresh: Spring + Retail",
+   "owner": "sr_designer",
+   "note": "",
+   "effort_days": {
+    "round1": 3.5,
+    "round2": 1,
+    "final": 0.5
+   },
+   "earliest_start": "2027-01-25",
+   "priority": 7
+  },
+  {
+   "id": "eop",
+   "name": "One-pager refresh: Studio",
+   "owner": "sr_designer",
+   "note": "",
+   "effort_days": {
+    "round1": 1,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": null,
+   "priority": 8,
+   "depends_on": [
+    {
+     "task": "entm",
+     "type": "after_final"
+    }
+   ]
+  },
+  {
+   "id": "intl",
+   "name": "International deck + flyer",
+   "owner": "sr_designer",
+   "note": "",
+   "effort_days": {
+    "round1": 1,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": "2027-02-01",
+   "priority": 9
+  },
+  {
+   "id": "vc",
+   "name": "Spring + Retail Catalogs",
+   "owner": "sr_designer",
+   "note": "",
+   "effort_days": {
+    "round1": 2.5,
+    "round2": 1,
+    "final": 0.5
+   },
+   "earliest_start": "2027-02-01",
+   "depends_on": [
+    {
+     "task": "cat",
+     "type": "after_final"
+    }
+   ],
+   "priority": 10,
+   "requested_date": "2027-02-15"
+  },
+  {
+   "id": "ecat",
+   "name": "Studio Catalog",
+   "owner": "sr_designer",
+   "note": "",
+   "effort_days": {
+    "round1": 1,
+    "round2": 0.5,
+    "final": 0.5
+   },
+   "earliest_start": "2027-02-01",
+   "depends_on": [
+    {
+     "task": "cat",
+     "type": "after_final"
+    }
+   ],
+   "priority": 11,
+   "requested_date": "2027-02-15"
+  },
+  {
+   "id": "tt",
+   "name": "Thread-through brochure",
+   "owner": "sr_designer",
+   "note": "",
+   "effort_days": {
+    "round1": 2.5,
+    "round2": 1,
+    "final": 0.5
+   },
+   "earliest_start": "2027-02-15",
+   "priority": 12
+  }
+ ],
+ "tasks_manual": {
+  "vp_of_brand": [
+   {
+    "name": "Brand task 1",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2026-12-16",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "r1"
+     },
+     {
+      "start": "2026-12-16",
+      "offset_days": 0.5,
+      "days": 2.5,
+      "type": "ext"
+     },
+     {
+      "start": "2026-12-21",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "r2"
+     },
+     {
+      "start": "2026-12-22",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "fin"
+     }
+    ],
+    "feedback_days": [],
+    "final": null,
+    "label": "Values approved Tue Dec 22"
+   },
+   {
+    "name": "Brand task 2",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2027-01-13",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "r1"
+     },
+     {
+      "start": "2027-01-13",
+      "offset_days": 0.5,
+      "days": 2.5,
+      "type": "ext"
+     },
+     {
+      "start": "2027-01-18",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "r2"
+     },
+     {
+      "start": "2027-01-19",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "fin"
+     }
+    ],
+    "feedback_days": [],
+    "final": null,
+    "label": "Values approved Tue Jan 19"
+   },
+   {
+    "name": "Brand task 3",
+    "owner": "vp",
+    "note": "In development · review every 3 days",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2026-12-01",
+      "offset_days": 0,
+      "days": 7,
+      "type": "done"
+     },
+     {
+      "start": "2026-12-11",
+      "offset_days": 0,
+      "days": 1,
+      "type": "r2"
+     },
+     {
+      "start": "2026-12-16",
+      "offset_days": 0,
+      "days": 1,
+      "type": "r2"
+     },
+     {
+      "start": "2026-12-21",
+      "offset_days": 0,
+      "days": 1,
+      "type": "r2"
+     },
+     {
+      "start": "2027-01-04",
+      "offset_days": 0,
+      "days": 1,
+      "type": "fin"
+     }
+    ],
+    "feedback_days": [
+     "2026-12-10",
+     "2026-12-15",
+     "2026-12-18",
+     "2026-12-23"
+    ],
+    "final": "2027-01-05",
+    "label": "Live Tue, Jan 5"
+   },
+   {
+    "name": "Brand task 4",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2027-01-04",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "r1"
+     },
+     {
+      "start": "2027-01-06",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "r2"
+     },
+     {
+      "start": "2027-01-08",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "fin"
+     }
+    ],
+    "feedback_days": [
+     "2027-01-05",
+     "2027-01-07"
+    ],
+    "final": "2027-01-08",
+    "label": null
+   },
+   {
+    "name": "Brand task 5",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2026-12-21",
+      "offset_days": 0,
+      "days": 2,
+      "type": "r1"
+     },
+     {
+      "start": "2027-01-04",
+      "offset_days": 0,
+      "days": 1,
+      "type": "r2"
+     },
+     {
+      "start": "2027-01-06",
+      "offset_days": 0,
+      "days": 1,
+      "type": "fin"
+     },
+     {
+      "start": "2027-01-07",
+      "offset_days": 0,
+      "days": 8,
+      "type": "ext"
+     }
+    ],
+    "feedback_days": [
+     "2026-12-23",
+     "2027-01-05"
+    ],
+    "final": null,
+    "label": "Live Tue, Jan 19"
+   },
+   {
+    "name": "Brand task 6",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2027-01-06",
+      "offset_days": 0.5,
+      "days": 1.5,
+      "type": "r1"
+     },
+     {
+      "start": "2027-01-11",
+      "offset_days": 0,
+      "days": 1,
+      "type": "r2"
+     },
+     {
+      "start": "2027-01-13",
+      "offset_days": 0,
+      "days": 1,
+      "type": "fin"
+     }
+    ],
+    "feedback_days": [
+     "2027-01-08",
+     "2027-01-12"
+    ],
+    "final": "2027-01-13",
+    "label": "Ready Wed Jan 13 · live Mon Jan 18"
+   },
+   {
+    "name": "Brand task 7",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2027-01-15",
+      "offset_days": 0.0,
+      "days": 3.0,
+      "type": "r1"
+     },
+     {
+      "start": "2027-01-21",
+      "offset_days": 0.0,
+      "days": 1.5,
+      "type": "r2"
+     },
+     {
+      "start": "2027-01-26",
+      "offset_days": 0.0,
+      "days": 1.5,
+      "type": "fin"
+     }
+    ],
+    "feedback_days": [
+     "2027-01-20",
+     "2027-01-25"
+    ],
+    "final": "2027-01-27",
+    "label": null
+   },
+   {
+    "name": "Brand task 8",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2027-02-26",
+      "offset_days": 0,
+      "days": 3,
+      "type": "r1"
+     },
+     {
+      "start": "2027-03-04",
+      "offset_days": 0,
+      "days": 1.5,
+      "type": "r2"
+     },
+     {
+      "start": "2027-03-09",
+      "offset_days": 0,
+      "days": 1.5,
+      "type": "fin"
+     }
+    ],
+    "feedback_days": [
+     "2027-03-03",
+     "2027-03-08"
+    ],
+    "final": "2027-03-10",
+    "label": null
+   }
+  ],
+  "website_v1_5": [
+   {
+    "name": "Website task 9",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2026-12-14",
+      "offset_days": 0,
+      "days": 3,
+      "type": "r1"
+     },
+     {
+      "start": "2026-12-18",
+      "offset_days": 0,
+      "days": 1,
+      "type": "r2"
+     },
+     {
+      "start": "2026-12-22",
+      "offset_days": 0,
+      "days": 1,
+      "type": "fin"
+     }
+    ],
+    "feedback_days": [
+     "2026-12-17",
+     "2026-12-21"
+    ],
+    "final": "2026-12-22",
+    "label": null
+   },
+   {
+    "name": "Website task 10",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2026-12-14",
+      "offset_days": 0,
+      "days": 3,
+      "type": "ext"
+     },
+     {
+      "start": "2026-12-18",
+      "offset_days": 0,
+      "days": 1,
+      "type": "ext"
+     },
+     {
+      "start": "2026-12-22",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "ext"
+     }
+    ],
+    "feedback_days": [
+     "2026-12-17",
+     "2026-12-21"
+    ],
+    "final": "2026-12-22",
+    "label": null
+   },
+   {
+    "name": "Website task 11",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2026-12-17",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "r1"
+     },
+     {
+      "start": "2026-12-21",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "r2"
+     },
+     {
+      "start": "2026-12-23",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "fin"
+     }
+    ],
+    "feedback_days": [
+     "2026-12-18",
+     "2026-12-22"
+    ],
+    "final": "2026-12-23",
+    "label": null
+   },
+   {
+    "name": "Website task 12",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2026-12-17",
+      "offset_days": 0.5,
+      "days": 0.5,
+      "type": "r1"
+     },
+     {
+      "start": "2026-12-21",
+      "offset_days": 0.5,
+      "days": 0.5,
+      "type": "r2"
+     },
+     {
+      "start": "2026-12-23",
+      "offset_days": 0.5,
+      "days": 0.5,
+      "type": "fin"
+     }
+    ],
+    "feedback_days": [
+     "2026-12-18",
+     "2026-12-22"
+    ],
+    "final": "2026-12-23",
+    "label": "Final Wed, Dec 23 · web-ready"
+   },
+   {
+    "name": "Website task 13",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2026-12-14",
+      "offset_days": 0,
+      "days": 0.5,
+      "type": "r1"
+     },
+     {
+      "start": "2026-12-14",
+      "offset_days": 0.5,
+      "days": 7.5,
+      "type": "ext"
+     }
+    ],
+    "feedback_days": [],
+    "final": null,
+    "label": "Transfer complete by Wed Dec 23"
+   },
+   {
+    "name": "Website task 14",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2027-01-04",
+      "offset_days": 0,
+      "days": 5,
+      "type": "r1"
+     },
+     {
+      "start": "2027-01-12",
+      "offset_days": 0,
+      "days": 1,
+      "type": "r2"
+     },
+     {
+      "start": "2027-01-14",
+      "offset_days": 0,
+      "days": 1,
+      "type": "fin"
+     }
+    ],
+    "feedback_days": [
+     "2027-01-11",
+     "2027-01-13"
+    ],
+    "final": "2027-01-14",
+    "label": "Live Thu, Jan 14"
+   },
+   {
+    "name": "Website task 15",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "manual",
+    "segments": [
+     {
+      "start": "2027-01-15",
+      "offset_days": 0,
+      "days": 1,
+      "type": "buf"
+     }
+    ],
+    "feedback_days": [],
+    "final": null,
+    "label": null
+   }
+  ],
+  "target_windows": [
+   {
+    "name": "Target window 16",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "window",
+    "segments": [
+     {
+      "start": "2027-01-25",
+      "offset_days": 0,
+      "days": 49,
+      "type": "win"
+     }
+    ],
+    "feedback_days": [],
+    "final": null,
+    "label": "Late Jan – Mar 31"
+   },
+   {
+    "name": "Target window 17",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "window",
+    "segments": [
+     {
+      "start": "2027-02-01",
+      "offset_days": 0,
+      "days": 20,
+      "type": "win"
+     }
+    ],
+    "feedback_days": [],
+    "final": null,
+    "label": "Plan by Fri Feb 26"
+   },
+   {
+    "name": "Target window 18",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "window",
+    "segments": [
+     {
+      "start": "2027-03-01",
+      "offset_days": 0,
+      "days": 23,
+      "type": "win"
+     }
+    ],
+    "feedback_days": [],
+    "final": null,
+    "label": "Plan by Wed Mar 31"
+   },
+   {
+    "name": "Target window 19",
+    "owner": "vp",
+    "note": "Sample row",
+    "kind": "window",
+    "segments": [
+     {
+      "start": "2027-02-01",
+      "offset_days": 0,
+      "days": 43,
+      "type": "win"
+     }
+    ],
+    "feedback_days": [],
+    "final": null,
+    "label": "Plan by Wed Mar 31"
+   }
+  ],
+  "external_waits": [
+   {
+    "name": "Waiting on vendor 20",
+    "owner": "external",
+    "note": "Sample row",
+    "kind": "external",
+    "segments": [
+     {
+      "start": "2027-01-05",
+      "offset_days": 0,
+      "days": 2,
+      "type": "ext"
+     },
+     {
+      "start": "2027-01-07",
+      "offset_days": 0,
+      "days": 7,
+      "type": "ext"
+     }
+    ],
+    "feedback_days": [],
+    "final": null,
+    "label": "On site Fri Jan 15"
+   },
+   {
+    "name": "Waiting on vendor 21",
+    "owner": "external",
+    "note": "Sample row",
+    "kind": "external",
+    "segments": [
+     {
+      "start": "2027-01-08",
+      "offset_days": 0,
+      "days": 2,
+      "type": "ext"
+     },
+     {
+      "start": "2027-01-12",
+      "offset_days": 0,
+      "days": 4,
+      "type": "ext"
+     }
+    ],
+    "feedback_days": [],
+    "final": null,
+    "label": "On site Mon Jan 18"
+   },
+   {
+    "name": "Waiting on vendor 22",
+    "owner": "external",
+    "note": "Sample row",
+    "kind": "external",
+    "segments": [
+     {
+      "start": "2026-12-16",
+      "offset_days": 0,
+      "days": 3,
+      "type": "ext"
+     }
+    ],
+    "feedback_days": [],
+    "final": null,
+    "label": "Back Mon Dec 21"
+   },
+   {
+    "name": "Waiting on vendor 23",
+    "owner": "external",
+    "note": "Sample row",
+    "kind": "external",
+    "segments": [
+     {
+      "start": "2026-12-21",
+      "offset_days": 0,
+      "days": 1,
+      "type": "ext"
+     }
+    ],
+    "feedback_days": [],
+    "final": null,
+    "label": "Back Tue Dec 22"
+   }
+  ]
+ },
+ "milestones": [
+  {
+   "date": "2026-12-18",
+   "name": "Sales kickoff"
+  },
+  {
+   "date": "2027-01-05",
+   "name": "Request system live"
+  },
+  {
+   "date": "2027-01-14",
+   "name": "Website update live"
+  },
+  {
+   "date": "2027-01-18",
+   "name": "Senior designer starts (estimate)"
+  },
+  {
+   "date": "2027-01-20",
+   "end": "2027-01-22",
+   "name": "Trade expo"
+  }
+ ],
+ "website_v2": [
+  {
+   "phase": "Phase 1",
+   "owner": "vp",
+   "start": "2027-02-12",
+   "end": "2027-02-18",
+   "reviews": 2
+  },
+  {
+   "phase": "Phase 2",
+   "owner": "external",
+   "start": "2027-02-19",
+   "end": "2027-03-03"
+  },
+  {
+   "phase": "Phase 3",
+   "owner": "vp",
+   "start": "2027-03-04",
+   "end": "2027-03-05"
+  },
+  {
+   "phase": "Phase 4",
+   "owner": "partner",
+   "start": "2027-03-08",
+   "end": "2027-03-12",
+   "reviews": 2
+  },
+  {
+   "phase": "Phase 5",
+   "owner": "partner",
+   "start": "2027-03-15",
+   "end": "2027-03-23",
+   "reviews": 2
+  },
+  {
+   "phase": "Phase 6",
+   "owner": "partner",
+   "start": "2027-03-18",
+   "end": "2027-04-02",
+   "reviews": 2
+  },
+  {
+   "phase": "Phase 7",
+   "owner": "in-house (owner TBD)",
+   "start": "2027-03-08",
+   "end": "2027-04-02",
+   "reviews": 2
+  },
+  {
+   "phase": "Phase 8",
+   "owner": "partner",
+   "start": "2027-03-29",
+   "end": "2027-04-16",
+   "high_end": "2027-04-23"
+  },
+  {
+   "phase": "Phase 9",
+   "owner": "partner",
+   "start": "2027-04-14",
+   "end": "2027-04-21",
+   "reviews": 2
+  },
+  {
+   "phase": "Launch",
+   "date": "2027-04-22"
+  }
+ ],
+ "expected_output_for_tests": {
+  "note": "Fictional copy of the handoff seed (same structure, efforts, dates and dependencies). The reference scheduler on this file gives these finals.",
+  "finals": {
+   "Spring Flyer": "2026-12-15",
+   "Spring Pitch Deck": "2026-12-18",
+   "Expo booth materials": "2027-01-04",
+   "Customizable Event Flyer (Expo)": "2027-01-07",
+   "Colour palette": "2027-01-12",
+   "Social Share Template": "2027-01-13",
+   "Regional Flyer": "2027-01-13",
+   "Regional Editable Flyer": "2027-01-18",
+   "Regional Pitch Deck": "2027-01-21",
+   "Case Study Template": "2027-01-26",
+   "Studio Master Deck": "2027-02-03",
+   "Studio Flyer": "2027-02-09",
+   "Retail Master Deck": "2027-02-12",
+   "Full brand guidelines": "2027-03-04",
+   "Product Infographic": "2027-02-01",
+   "\"How it works\" flyer": "2027-02-04",
+   "Research one-pager": "2027-02-04",
+   "Master Product Catalog": "2027-02-26",
+   "Studio Case Study": "2027-03-01",
+   "Retail Flyer + Case Study": "2027-03-05",
+   "One-pager refresh: Spring + Retail": "2027-03-12",
+   "One-pager refresh: Studio": "2027-03-15",
+   "International deck + flyer": "2027-03-17",
+   "Spring + Retail Catalogs": "2027-03-24",
+   "Studio Catalog": "2027-03-25",
+   "Thread-through brochure": "2027-04-01"
+  }
+ }
+}
