@@ -4,17 +4,17 @@
 // personal Google account can't sign in there at all, and yondr-auth accepts only verified @overyondr.com Workspace
 // accounts. Nothing about that changes: this file is the whole guest path, and only this Worker knows it.
 //
-// Two ways in, both only for an ACTIVE guest member (a non-Yondr address on the schedule's own allowlist):
-//   1. Email sign-in (the normal way, any time): /signin asks for an email address. If it belongs to a guest member, a
-//      one-time link is emailed (valid EMAIL_LINK_MINUTES, works once). Whatever was typed, the page answers the same
-//      "check your email" (nobody can test which addresses are on the list), and requests are rate-limited per address
-//      and per network address. Email goes out through ./mail.js (Resend if RESEND_API_KEY is set, else Cloudflare's
-//      send_email binding EMAIL, which delivers only to verified destination addresses).
-//   2. A personal link (the fallback, made by the Editor in Members): it does NOT expire and can be bookmarked, like a
-//      password. Only its SHA-256 is stored; the Editor can revoke it and make a new one at any time. Every use is
-//      logged; each new device is noted in the Editor's Inbox.
-// Opening either link shows a page with a button (mail scanners and link previews that open links don't use them);
-// the button (a same-origin POST) starts a device session.
+// The owner's decision (11 Dec 2026, accepting the risk: "this is not that secret of a page"): a guest signs in by
+// entering their email address on /signin. No email check. If the address is a guest member (a non-Yondr address on
+// the schedule's own member list), this browser is signed in; otherwise a polite "doesn't have access" page. Yondr
+// addresses can never use the email box: they always sign in with Google. Attempts are rate-limited per network
+// address. TRADE-OFF: anyone who knows a guest's email can view and comment as them (never edit: guests are viewers or
+// contributors). Every guest sign-in is in History (access) and noted in the Editor's Inbox; the Editor can sign a
+// device out or remove the guest.
+//
+// Optional (owner setting `guest_email_confirmation`, off by default): instead, email a one-time link (valid
+// EMAIL_LINK_MINUTES) and sign in only from it. Needs an email transport (./mail.js); the answer is then the same
+// "check your email" whatever was typed.
 //
 // Device session: the cookie `__Host-yondr_schedule_guest` (HttpOnly, Secure, SameSite=Lax, Path=/, no Domain: this
 // host only, so no other overyondrdev.com site ever receives it) holds a 256-bit token; only its hash is stored
@@ -30,7 +30,8 @@ export const GUEST_COOKIE = '__Host-yondr_schedule_guest';
 export const IDLE_DAYS = 90;
 export const EMAIL_LINK_MINUTES = 15;
 const RENEW_AFTER_MS = 10 * 60_000;
-const LIMITS = { email: [3, 15 * 60_000], ip: [10, 60 * 60_000] }; // [requests, window]
+const LIMITS = { email: [3, 15 * 60_000], ip: [10, 15 * 60_000] }; // [requests, window]
+export const NO_ACCESS = 'This email doesn’t have access. Ask Chad’s team to add you.';
 const TOKEN_RE = /^[A-Za-z0-9_-]{43}$/;
 
 function readCookie(request, name) {
@@ -71,22 +72,7 @@ export async function guestUser(request, env) {
   return { email: row.email, name: null, via: 'guest', device_id: row.id, renew };
 }
 
-// ---------------------------------------------------------------- links (personal and emailed)
-/** The Editor's personal link for a guest: never expires, reusable, replaces the guest's previous personal link. */
-export async function createPersonalLink(env, email, by) {
-  const token = newToken();
-  const now = nowIso();
-  await env.DB.batch([
-    env.DB.prepare("UPDATE signin_links SET revoked_at = ?, revoked_by = ? WHERE email = ? AND kind = 'personal' AND revoked_at IS NULL").bind(now, by, email),
-    env.DB.prepare("INSERT INTO signin_links (hash, email, kind, created_by, created_at, uses) VALUES (?, ?, 'personal', ?, ?, 0)").bind(await sha256Hex(token), email, by, now),
-  ]);
-  return { token };
-}
-export async function revokePersonalLinks(env, email, by) {
-  const r = await env.DB.prepare("UPDATE signin_links SET revoked_at = ?, revoked_by = ? WHERE email = ? AND kind = 'personal' AND revoked_at IS NULL").bind(nowIso(), by, email).run();
-  return (r.meta && r.meta.changes) || 0;
-}
-
+// ---------------------------------------------------------------- emailed one-time links (optional setting)
 async function findLink(env, token) {
   if (!TOKEN_RE.test(token)) return null;
   return env.DB.prepare('SELECT * FROM signin_links WHERE hash = ?').bind(await sha256Hex(token)).first();
@@ -100,7 +86,7 @@ function linkProblem(link) {
 function deadLink(origin, why) {
   return page({
     title: 'Link not valid', heading: 'This sign-in link doesn’t work', status: 410,
-    body: `<p>${esc(why)}</p><p class="pg-muted">You can get a fresh one in a moment:</p>${signInForm(origin)}`,
+    body: `<p>${esc(why)}</p><p class="pg-muted">You can get a fresh one in a moment:</p>${signInForm(origin, { confirm: true })}`,
   });
 }
 function mask(email) {
@@ -108,8 +94,8 @@ function mask(email) {
   return `${u.slice(0, 2)}${'•'.repeat(Math.max(1, Math.min(6, u.length - 2)))}@${d}`;
 }
 
-/** GET /k/<token> (personal) or /signin/<token> (emailed): a page with a button; opening it uses nothing. */
-export async function linkPage(request, env, token, prefix) {
+/** GET /signin/<token> (emailed): a page with a button; opening it uses nothing. */
+export async function linkPage(request, env, token) {
   const origin = new URL(request.url).origin;
   const link = await findLink(env, token);
   const problem = linkProblem(link) || (!(await activeGuest(env, link.email)) ? 'Access for this address has ended.' : null);
@@ -117,12 +103,11 @@ export async function linkPage(request, env, token, prefix) {
   return page({
     title: 'Sign in', heading: 'Open the Brand Schedule',
     body: `<p>Continue as <b>${esc(mask(link.email))}</b>. This browser stays signed in while you use it (it signs out after ${IDLE_DAYS} days without a visit).</p>
-<form method="post" action="/${prefix}/${esc(token)}"><button class="pg-btn" type="submit">Continue to the schedule</button></form>
-${link.kind === 'personal' ? '<p class="pg-muted">This is your personal link. Keep it private, like a password.</p>' : ''}`,
+<form method="post" action="/signin/${esc(token)}"><button class="pg-btn" type="submit">Continue to the schedule</button></form>`,
   });
 }
 
-/** POST /k/<token> or /signin/<token>: start a device session, record it. */
+/** POST /signin/<token>: start a device session, record it. */
 export async function useLink(request, env, token, { notify, record } = {}) {
   const origin = new URL(request.url).origin;
   if (!isAllowedOrigin(request.headers.get('origin'), request, env)) {
@@ -141,26 +126,37 @@ export async function useLink(request, env, token, { notify, record } = {}) {
   } else {
     await env.DB.prepare('UPDATE signin_links SET last_used_at = ?, uses = uses + 1 WHERE hash = ?').bind(now, link.hash).run();
   }
-  const device = newToken();
-  const id = newId();
-  const label = deviceLabel(request.headers.get('user-agent') || '');
-  await env.DB.prepare('INSERT INTO guest_sessions (id, hash, email, invite_hash, device, via, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
-    .bind(id, await sha256Hex(device), link.email, link.hash, label, link.kind, now, now, idleUntil()).run();
-  const how = link.kind === 'personal' ? 'their personal link' : 'an emailed sign-in link';
-  if (record) await quietly('guest sign-in history', () => record({ email: link.email, summary: `${member.name || link.email} signed in with ${how} on ${label}` }));
-  if (notify) await quietly('guest sign-in note', () => notify({ email: link.email, name: member.name, device: label, how, id }));
-  return new Response(null, { status: 303, headers: { location: '/', 'set-cookie': guestCookie(device), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
+  return startSession(request, env, member, { via: 'email-link', ref: link.hash, how: 'an emailed sign-in link', notify, record });
 }
 
-// ---------------------------------------------------------------- email sign-in
-export function signInForm(origin, value = '') {
-  return `<form method="post" action="/signin" class="pg-form"><label for="em">Your email address</label>
-<input id="em" name="email" type="email" autocomplete="email" required value="${esc(value)}">
-<button class="pg-btn" type="submit">Email me a sign-in link</button></form>
-<p class="pg-muted">Yondr staff: <a href="https://auth.overyondrdev.com/login?return=${encodeURIComponent(`${origin}/`)}">sign in with your Yondr Google account</a>.</p>`;
+/** Sign this browser in as a guest member: a rolling device session, logged in History and noted in the Inbox. */
+async function startSession(request, env, member, { via, ref, how, notify, record, next = '/' }) {
+  const device = newToken();
+  const id = newId();
+  const now = nowIso();
+  const label = deviceLabel(request.headers.get('user-agent') || '');
+  await env.DB.prepare('INSERT INTO guest_sessions (id, hash, email, invite_hash, device, via, created_at, last_seen_at, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)')
+    .bind(id, await sha256Hex(device), member.email, ref, label, via, now, now, idleUntil()).run();
+  if (record) await quietly('guest sign-in history', () => record({ email: member.email, summary: `${member.name || member.email} signed in with ${how} on ${label}` }));
+  if (notify) await quietly('guest sign-in note', () => notify({ email: member.email, name: member.name, device: label, how, id }));
+  return new Response(null, { status: 303, headers: { location: next, 'set-cookie': guestCookie(device), 'cache-control': 'no-store', 'referrer-policy': 'no-referrer' } });
 }
-export function signInPage(request) {
-  return page({ title: 'Sign in', heading: 'Sign in to the Brand Schedule', body: `<p>Guests: we’ll email you a link that signs you in. It works for ${EMAIL_LINK_MINUTES} minutes.</p>${signInForm(new URL(request.url).origin)}` });
+
+// ---------------------------------------------------------------- the sign-in page
+const safeNext = (v) => (typeof v === 'string' && /^\/(?!\/)[\w\-./%#=&?]*$/.test(v) && !v.startsWith('/signin') ? v : '/');
+export function signInForm(origin, { value = '', next = '/', confirm = false } = {}) {
+  return `<div class="pg-choice"><h2>Yondr staff</h2><a class="pg-btn" href="https://auth.overyondrdev.com/login?return=${encodeURIComponent(origin + safeNext(next))}">Sign in with Google</a></div>
+<form method="post" action="/signin" class="pg-form pg-choice"><h2>Guest</h2><label for="em">Your email address</label>
+<input id="em" name="email" type="email" autocomplete="email" required value="${esc(value)}"><input type="hidden" name="next" value="${esc(safeNext(next))}">
+<button class="pg-btn alt" type="submit">${confirm ? 'Email me a sign-in link' : 'Continue'}</button></form>`;
+}
+export async function emailConfirmation(env) {
+  const row = await env.DB.prepare("SELECT value FROM settings WHERE key = 'guest_email_confirmation'").first().catch(() => null);
+  return !!row && row.value === 'true';
+}
+export async function signInPage(request, env) {
+  const url = new URL(request.url);
+  return page({ title: 'Sign in', heading: 'Sign in to the Brand Schedule', body: signInForm(url.origin, { next: url.searchParams.get('return') || '/', confirm: await emailConfirmation(env) }) });
 }
 function checkEmailPage() {
   return page({
@@ -181,19 +177,36 @@ async function allowed(env, key, [max, windowMs]) {
 }
 
 /**
- * POST /signin: always the same answer. For an active guest member (within the rate limits), a one-time link is
- * emailed in the background (ctx.waitUntil), so the answer takes the same time either way.
+ * POST /signin. Yondr addresses are sent to Google. A guest member is signed in on this browser (or, with the email
+ * confirmation setting on, emailed a one-time link). Anyone else: the same polite "doesn't have access" page.
+ * Rate-limited per network address (LIMITS.ip), so the list can't be guessed quickly.
  */
-export async function requestSignIn(request, env, ctx, { record } = {}) {
+export async function requestSignIn(request, env, ctx, { record, notify } = {}) {
   if (!isAllowedOrigin(request.headers.get('origin'), request, env)) return new Response('Blocked', { status: 403 });
   const form = await request.formData().catch(() => null);
   const email = String((form && form.get('email')) || '').trim().toLowerCase().slice(0, 200);
+  const next = safeNext(String((form && form.get('next')) || '/'));
   const origin = new URL(request.url).origin;
-  if (!EMAIL_RE.test(email)) return page({ title: 'Sign in', heading: 'Sign in to the Brand Schedule', status: 400, body: `<p>Please enter a whole email address.</p>${signInForm(origin, email)}` });
+  const confirm = await emailConfirmation(env);
+  const again = (heading, text, status) => page({ title: 'Sign in', heading, status, body: `<p>${text}</p>${signInForm(origin, { value: email, next, confirm })}` });
+  if (!EMAIL_RE.test(email)) return again('Sign in to the Brand Schedule', 'Please enter a whole email address.', 400);
+  if (isStaffEmail(email, env)) {
+    return page({ title: 'Sign in', heading: 'Yondr accounts sign in with Google', body: `<p>Use your Yondr Google account; the email box is for guests.</p><a class="pg-btn" href="https://auth.overyondrdev.com/login?return=${encodeURIComponent(origin + next)}">Sign in with Google</a>` });
+  }
+  await env.DB.prepare('DELETE FROM signin_requests WHERE at < ?').bind(new Date(Date.now() - 86400_000).toISOString()).run();
+  const ip = request.headers.get('cf-connecting-ip') || 'unknown';
+  if (!(await allowed(env, `ip:${ip}`, LIMITS.ip))) return again('Please wait a few minutes', 'Too many sign-in attempts from this network. Try again in 15 minutes.', 429);
+  if (confirm) return emailLink(request, env, ctx, email, { record });
+  const member = await activeGuest(env, email);
+  if (!member) return again('Sign in to the Brand Schedule', NO_ACCESS, 403);
+  return startSession(request, env, member, { via: 'email', ref: 'email', how: 'their email address', notify, record, next });
+}
+
+/** The optional email confirmation: always the same "check your email"; the link is sent in the background. */
+async function emailLink(request, env, ctx, email, { record }) {
+  const origin = new URL(request.url).origin;
   const work = (async () => {
-    const ip = request.headers.get('cf-connecting-ip') || 'unknown';
-    await env.DB.prepare('DELETE FROM signin_requests WHERE at < ?').bind(new Date(Date.now() - 86400_000).toISOString()).run();
-    if (!(await allowed(env, `ip:${ip}`, LIMITS.ip)) || !(await allowed(env, `email:${email}`, LIMITS.email))) return;
+    if (!(await allowed(env, `email:${email}`, LIMITS.email))) return;
     const member = await activeGuest(env, email);
     if (!member) return;
     const token = newToken();
@@ -222,13 +235,14 @@ export async function signOutGuest(request, env) {
   }
   return new Response(null, { status: 303, headers: { location: '/signed-out', 'set-cookie': guestCookie('', 0), 'cache-control': 'no-store' } });
 }
-export function signedOutPage(request) {
-  return page({ title: 'Signed out', heading: 'You’re signed out', body: `<p>You’ve been signed out of the Brand Schedule on this browser.</p>${signInForm(new URL(request.url).origin)}` });
+export async function signedOutPage(request, env) {
+  return page({ title: 'Signed out', heading: 'You’re signed out', body: `<p>You’ve been signed out of the Brand Schedule on this browser.</p>${signInForm(new URL(request.url).origin, { confirm: await emailConfirmation(env) })}` });
 }
-export function guestEndedPage(request) {
+export async function guestEndedPage(request, env) {
+  const url = new URL(request.url);
   return page({
     title: 'Sign in again', heading: 'Please sign in again', status: 401,
-    body: `<p>Your sign-in on this browser has ended.</p>${signInForm(new URL(request.url).origin)}`,
+    body: `<p>Your sign-in on this browser has ended.</p>${signInForm(url.origin, { next: url.pathname, confirm: await emailConfirmation(env) })}`,
     headers: { 'set-cookie': guestCookie('', 0) },
   });
 }

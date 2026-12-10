@@ -1,0 +1,62 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      # Actions are pinned to commit SHAs (version in the comment); Dependabot keeps them current.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npm run check            # bundle public/, syntax, Wrangler safety, additive SQL, CSP, no personal emails/secrets, staging guard
+      - run: npm test                 # node --test through the real Worker (engine acceptance test included)
+      - name: Bundle (wrangler deploy --dry-run)
+        run: npx wrangler deploy --dry-run --outdir .wrangler/dry-run
+      # Every site must use the same session verifier as the sign-in Worker.
+      - name: src/yondr-session.js matches auth/src/session.js
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/Overyondrdev/overyondr-website-v1/main/auth/src/session.js -o "$RUNNER_TEMP/session.js"
+          cmp "$RUNNER_TEMP/session.js" src/yondr-session.js || { echo "src/yondr-session.js differs from overyondr-website-v1/auth/src/session.js"; exit 1; }
+      - name: e2e/layout.mjs matches the platform's layout helper
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/Overyondrdev/overyondr-website-v1/main/scripts/layout.mjs -o "$RUNNER_TEMP/layout.mjs"
+          cmp "$RUNNER_TEMP/layout.mjs" e2e/layout.mjs || { echo "e2e/layout.mjs differs from overyondr-website-v1/scripts/layout.mjs"; exit 1; }
+
+  e2e:
+    # The whole app end to end against the local twin (wrangler dev, local database, fictional people).
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    needs: build
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version-file: .nvmrc
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # The local twin (the same command as e2e/playwright.config.mjs; Playwright reuses it). Its log is shown if it
+      # doesn't start, as annotations, so the reason is visible on the pull request.
+      - name: Start the local twin
+        run: |
+          npx wrangler dev --env staging --local --port 8787 --local-upstream localhost:8787 --var DEV_EMAIL:olive.owner@overyondr.com > "$RUNNER_TEMP/dev.log" 2>&1 &
+          for i in $(seq 1 90); do curl -fsS -o /dev/null http://localhost:8787/robots.txt && exit 0; sleep 1; done
+          tail -n 40 "$RUNNER_TEMP/dev.log" | sed 's/^/::error title=wrangler dev::/'
+          exit 1
+      - run: npm run e2e

@@ -3,8 +3,8 @@
 //   /api/*                 the JSON API (./api.js; CSRF in ./http.js; roles in ./auth.js and ./api.js)
 //   /files/<id>            files attached to rounds (people with access only; always downloaded)
 //   GET /api/ops/health    Yondr Ops' deep check, X-Ops-Token header (no session, no personal data)
-//   /signin                a guest's email sign-in (./guest.js): POST emails a one-time link (same answer for anyone)
-//   /signin/<token>        an emailed one-time link; /k/<token> a guest's personal link (GET: a button; POST: sign in)
+//   /signin                the sign-in page (./guest.js): Yondr staff → Google; guests enter their email address
+//   /signin/<token>        an emailed one-time link (only with the optional email-confirmation setting)
 //   POST /signout, /signed-out   end a guest device's sign-in (staff sign out at auth.overyondrdev.com)
 //   /robots.txt, /brand/*, /pages.css   public static files (fonts, logos, the small pages' styles; no data)
 //   /__staging/*           the staging twin's tools (./staging.js); a plain 404 in production
@@ -22,7 +22,6 @@ import { isStaging, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
 import { record } from './store.js';
 import { retry } from './util.js';
-import { loginUrl } from './yondr-session.js';
 
 const PUBLIC_FILE = /^\/(robots\.txt|pages\.css|brand\/[\w./-]+)$/;
 const APP_FILE = /^\/(app\.(js|css)|js\/[a-z-]+\.js|manifest\.webmanifest|icon\.svg)$/;
@@ -81,33 +80,30 @@ async function handle(request, env, ctx, out) {
       await ensureSchema(env.DB);
       if (method === 'GET' && path === '/api/ops/health') return await opsHealth(request, env);
 
-      // Guest sign-in (./guest.js): no session needed. The emailed link works once; the personal link is the key.
+      // Guest sign-in (./guest.js): no session needed.
       const guestRecord = ({ email, summary }) => record(env, email, { action: 'guest.signin', scope: 'access', target_type: 'member', target_id: email, summary });
+      const guestNotify = ({ email, name, device, how, id }) => notifyEditors(env, { kind: 'device', text: `${name || email} signed in with ${how} on a new device (${device}). Not expected? Sign the device out in Members.`, target_type: 'member', target_id: email, actor: email, comment_id: id });
       if (path === '/signin') {
-        if (read) return signInPage(request);
-        if (method === 'POST') return await requestSignIn(request, env, ctx, { record: guestRecord });
+        if (read) return await signInPage(request, env);
+        if (method === 'POST') return await requestSignIn(request, env, ctx, { record: guestRecord, notify: guestNotify });
       }
-      const link = path.match(/^\/(signin|k)\/([A-Za-z0-9_-]{20,80})$/);
+      const link = path.match(/^\/signin\/([A-Za-z0-9_-]{20,80})$/);
       if (link) {
-        if (read) return await linkPage(request, env, link[2], link[1]);
-        if (method === 'POST') {
-          return await useLink(request, env, link[2], {
-            record: guestRecord,
-            notify: ({ email, name, device, how, id }) => notifyEditors(env, { kind: 'device', text: `${name || email} signed in with ${how} on a new device (${device}). Not expected? Sign the device out in Members.`, target_type: 'member', target_id: email, actor: email, comment_id: id }),
-          });
-        }
+        if (read) return await linkPage(request, env, link[1]);
+        if (method === 'POST') return await useLink(request, env, link[1], { record: guestRecord, notify: guestNotify });
         return notFound();
       }
       if (path === '/signout' && method === 'POST') return await signOutGuest(request, env);
-      if (path === '/signed-out' && read) return signedOutPage(request);
+      if (path === '/signed-out' && read) return await signedOutPage(request, env);
 
       const who = await identify(request, env).catch(() => null);
       if (who && who.renew) out.renew = who.renew;
       if (path === '/__staging' || path.startsWith('/__staging/')) return await stagingRoute(request, env, url, who ? who.email : null);
 
       if (!who) {
-        if (hasGuestCookie(request) && !isApi) return guestEndedPage(request);
-        if (!isApi && read) return new Response(null, { status: 302, headers: { location: loginUrl(request), 'cache-control': 'no-store' } });
+        if (hasGuestCookie(request) && !isApi) return await guestEndedPage(request, env);
+        // Signed out: our sign-in page, which offers the Yondr Google sign-in (loginUrl) and the guest email box.
+        if (!isApi && read) return new Response(null, { status: 302, headers: { location: `/signin?return=${encodeURIComponent(path + url.search)}`, 'cache-control': 'no-store' } });
         return json({ error: 'Please sign in.', login: 'https://auth.overyondrdev.com/login' }, 401);
       }
       const user = await retry(() => accessFor(env, who), { label: 'access' });

@@ -127,7 +127,7 @@ ${inbox.items.length ? html`<ul class="inbox">${inbox.items.slice(0, 40).map((n)
     if (!b) return;
     try {
       if (b.dataset.openItem) openOpenItem(b.dataset.openItem);
-      else if (b.dataset.adjust) openTask(b.dataset.id, { adjust: b.dataset.adjust });
+      else if (b.dataset.adjust) openTask(b.dataset.id, { adjust: b.dataset.adjust, about: q.threads.find((c) => c.id === b.dataset.adjust) });
       else if (b.dataset.q) {
         if (b.dataset.type === 'task') openTask(b.dataset.id, { tab: 'comments', part: b.dataset.part || null });
         else if (b.dataset.type === 'v2') openV2(b.dataset.id);
@@ -168,29 +168,36 @@ export async function membersView(main) {
   let d;
   try { d = await api('members'); } catch (e) { fail(e); return; }
   const lanes = state.data.people;
-  const linkInfo = (email) => { const l = d.links.find((x) => x.email === email); return l ? html`<br><span class="muted small">Personal link on · used ${l.uses} ${l.uses === 1 ? 'time' : 'times'}${l.last_used_at ? `, last ${ago(l.last_used_at)}` : ''}</span>` : ''; };
-  const transport = { resend: 'on (Resend)', cloudflare: 'on (Cloudflare Email Routing: only to verified addresses)', outbox: 'staging: kept in the Outbox, not sent', off: 'off: no email service yet, so guests need their personal link' }[d.email_transport];
   const role = (m) => (m.owner ? 'Editor (owner)' : m.role === 'contributor' ? `Contributor · ${personName(m.lane)}’s lane` : m.role === 'editor' ? 'Editor (staging)' : 'Viewer');
   render(main, html`${pageHead('Members', 'Who can open the schedule', 'Only these people can open it. Everyone can comment; contributors can also send deliveries on their own lane for you to confirm. Only you change the schedule.')}
 <div class="table-wrap" tabindex="0" role="region" aria-label="Members"><table class="tbl members">
 <thead><tr><th scope="col">Person</th><th scope="col">Access</th><th scope="col">Signs in with</th><th scope="col">Last seen</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>${d.members.map((m) => html`<tr class="${m.removed_at ? 'removed' : ''}"><th scope="row">${avatar(m.email, 'sm')} <span><b>${m.name || nameOf(m.email)}</b><br><span class="muted small">${m.email}</span></span></th>
-<td>${m.removed_at ? 'Removed' : role(m)}</td><td>${m.kind === 'guest' ? html`Email sign-in (guest)${linkInfo(m.email)}` : 'Yondr Google account'}</td><td>${m.last_seen_at ? ago(m.last_seen_at) : 'Never'}</td>
+<td>${m.removed_at ? 'Removed' : role(m)}</td><td>${m.kind === 'guest' ? 'Their email address (guest)' : 'Yondr Google account'}</td><td>${m.last_seen_at ? ago(m.last_seen_at) : 'Never'}</td>
 <td class="row end">${m.owner ? html`<span class="muted small">From OWNER_EMAILS</span>` : m.removed_at ? html`<button type="button" class="btn sm" data-restore="${m.email}">Restore</button>`
-    : html`${m.kind === 'guest' ? html`<button type="button" class="btn sm primary" data-link="${m.email}">${d.links.some((l) => l.email === m.email) ? 'New personal link' : 'Personal link'}</button>${d.links.some((l) => l.email === m.email) ? html`<button type="button" class="btn sm" data-link-off="${m.email}">Switch link off</button>` : ''}` : ''}<button type="button" class="btn sm" data-edit-m="${m.email}">Change</button><button type="button" class="btn sm danger" data-remove="${m.email}">Remove</button>`}</td></tr>`)}</tbody></table></div>
+    : html`<button type="button" class="btn sm" data-edit-m="${m.email}">Change</button><button type="button" class="btn sm danger" data-remove="${m.email}">Remove</button>`}</td></tr>`)}</tbody></table></div>
 <section aria-labelledby="m-add" class="card"><h2 class="h2" id="m-add">Give someone access</h2>
 <form id="add-member" class="grid2" novalidate><div><label class="lbl" for="am-email">Email</label><input class="input" id="am-email" name="email" type="email" required data-people data-people-external autocomplete="off"></div>
 <div><label class="lbl" for="am-name">Name</label><input class="input" id="am-name" name="name" maxlength="80"></div>
 <div><label class="lbl" for="am-role">Access</label><select class="input" id="am-role" name="role"><option value="viewer">Viewer: sees everything, comments</option><option value="contributor">Contributor: also sends deliveries on their lane</option></select></div>
 <div><label class="lbl" for="am-lane">Their lane</label><select class="input" id="am-lane" name="lane"><option value="">—</option>${lanes.map((p) => html`<option value="${p.id}">${p.name}</option>`)}</select></div>
-<p class="full muted small">Yondr staff sign in with their Google account. People outside Yondr (a personal Gmail, say) sign in with their email: they enter it at ${location.origin}/signin and get a one-time link (${d.email_link_minutes} minutes). Until email works, give them a personal link.</p>
+<p class="full muted small">Yondr staff sign in with their Google account. People outside Yondr (a personal Gmail, say) are guests: they type their email address at ${location.origin}/signin.</p>
 <div class="full row end"><button type="submit" class="btn primary">Give access</button></div></form></section>
 <section aria-labelledby="m-email" class="card"><h2 class="h2" id="m-email">Guest sign-in</h2>
-<p><b>Email sign-in:</b> ${transport}.</p>
-<p class="muted small">A guest stays signed in on each device while they use it; a device signs out only after ${d.idle_days} days without a visit, or when you sign it out below. Their sign-in page: <b>${location.origin}/signin</b>.</p></section>
+<p>Guests sign in at <b>${location.origin}/signin</b> by typing their email address${d.email_confirmation ? html`, then opening the link we email them (email: ${transport})` : ''}. Yondr addresses always use Google.</p>
+${d.email_confirmation ? '' : html`<p class="alert warn">${icon('alert')}<span><b>Your choice:</b> there’s no email check, so anyone who knows a guest’s email address can view and comment as them (never edit). Each guest sign-in is in History and in your Inbox; sign out a device or remove the guest here.</span></p>`}
+<p class="muted small">A guest’s browser stays signed in while they use it; it signs out after ${d.idle_days} days without a visit, or when you sign it out below.</p>
+<label class="check"><input type="checkbox" id="m-confirm" ${d.email_confirmation ? 'checked' : ''}> Ask guests to confirm their email with a one-time link (needs email sending; ${transport})</label></section>
 <section aria-labelledby="m-devices"><h2 class="h2" id="m-devices">Guest devices</h2>
-${d.devices.length ? html`<ul class="plain devices">${d.devices.map((x) => html`<li class="${x.active ? '' : 'muted'}"><b>${nameOf(x.email)}</b> · ${x.device || 'a browser'} · signed in ${ago(x.created_at)}${x.last_seen_at ? `, last seen ${ago(x.last_seen_at)}` : ''}${x.via ? ` · via ${x.via === 'personal' ? 'personal link' : 'email'}` : ''}${x.active ? html` <button type="button" class="btn sm danger" data-revoke="${x.id}">Sign out this device</button>` : html` · ${x.revoked_at ? 'signed out' : 'expired'}`}</li>`)}</ul>` : html`<p class="muted">No guest has signed in yet.</p>`}
+${d.devices.length ? html`<ul class="plain devices">${d.devices.map((x) => html`<li class="${x.active ? '' : 'muted'}"><b>${nameOf(x.email)}</b> · ${x.device || 'a browser'} · signed in ${ago(x.created_at)}${x.last_seen_at ? `, last seen ${ago(x.last_seen_at)}` : ''}${x.active ? html` <button type="button" class="btn sm danger" data-revoke="${x.id}">Sign out this device</button>` : html` · ${x.revoked_at ? 'signed out' : 'expired'}`}</li>`)}</ul>` : html`<p class="muted">No guest has signed in yet.</p>`}
 </section>`);
+  $('#m-confirm', main).addEventListener('change', async (e) => {
+    try {
+      if (e.target.checked && d.email_transport === 'off' && !(await confirmDialog({ title: 'No email sending yet', text: 'Guests won’t receive a link until an email service is set up, so they can’t sign in. Turn it on anyway?', ok: 'Turn on' }))) { e.target.checked = false; return; }
+      await api('settings', { method: 'PATCH', body: { guest_email_confirmation: e.target.checked } });
+      toast(e.target.checked ? 'Guests now confirm their email.' : 'Guests sign in with their email address.'); membersView(main);
+    } catch (err) { fail(err); }
+  });
   const form = $('#add-member', main);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
@@ -201,20 +208,7 @@ ${d.devices.length ? html`<ul class="plain devices">${d.devices.map((x) => html`
     const b = e.target.closest('button');
     if (!b) return;
     try {
-      if (b.dataset.link) {
-        const had = d.links.some((l) => l.email === b.dataset.link);
-        if (had && !(await confirmDialog({ title: 'Make a new personal link?', text: 'Their current personal link stops working at once. Devices already signed in stay signed in.', ok: 'Make a new link' }))) return;
-        const r = await api(`members/${encodeURIComponent(b.dataset.link)}/link`, { method: 'POST', body: {} });
-        const dlg = dialog({ title: 'Personal sign-in link', body: html`<p class="alert warn">${icon('alert')}<span><b>This link works like a password.</b> Anyone who has it can open the schedule as ${nameOf(b.dataset.link)}. It doesn’t expire.</span></p>
-<p>Send it to <b>${nameOf(b.dataset.link)}</b> yourself, privately. They can bookmark it and use it on any device. Each new device shows up in your Inbox, and every use is in History (access).</p>
-<label class="lbl" for="inv-link">Link (shown only now)</label><div class="row"><input class="input" id="inv-link" readonly value="${r.link}"><button type="button" class="btn primary" data-copy>Copy</button></div>
-<p class="muted small">Lost or shared by mistake? Make a new link (the old one stops working) or switch it off here.</p>` });
-        $('[data-copy]', dlg).addEventListener('click', async () => { try { await navigator.clipboard.writeText(r.link); toast('Copied.'); } catch { $('#inv-link', dlg).select(); } });
-        membersView(main);
-      } else if (b.dataset.linkOff) {
-        if (!(await confirmDialog({ title: 'Switch the personal link off?', text: 'The link stops working. Devices already signed in stay signed in (sign them out below if needed). They can still sign in by email.', ok: 'Switch off', danger: true }))) return;
-        await api(`members/${encodeURIComponent(b.dataset.linkOff)}/link/revoke`, { method: 'POST', body: {} }); toast('Switched off.'); membersView(main);
-      } else if (b.dataset.remove) {
+      if (b.dataset.remove) {
         if (!(await confirmDialog({ title: 'Remove access?', text: `${nameOf(b.dataset.remove)} won’t be able to open the schedule. Their comments stay.`, ok: 'Remove', danger: true }))) return;
         await api(`members/${encodeURIComponent(b.dataset.remove)}/remove`, { method: 'POST', body: {} }); toast('Removed.'); await refreshMe(); membersView(main);
       } else if (b.dataset.restore) {

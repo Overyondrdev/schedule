@@ -3,11 +3,14 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { call, DESIGNER, GUEST, makeEnv, NOBODY, OWNER, SEED, seeded, VIEWER } from './helpers.js';
 
-test('signed out: pages redirect (302) to the Yondr sign-in, the API answers 401', async () => {
+test('signed out: pages redirect (302) to the sign-in page (Google for staff, email for guests), the API answers 401', async () => {
   const env = await makeEnv();
-  const page = await call(env, '/', { as: null });
+  const page = await call(env, '/table', { as: null });
   assert.equal(page.status, 302);
-  assert.match(page.res.headers.get('location'), /^https:\/\/auth\.overyondrdev\.com\/login\?return=/);
+  assert.equal(page.res.headers.get('location'), '/signin?return=%2Ftable');
+  const signin = await call(env, '/signin?return=%2Ftable', { as: null });
+  assert.match(signin.text, /href="https:\/\/auth\.overyondrdev\.com\/login\?return=https%3A%2F%2Fschedule\.overyondrdev\.com%2Ftable"/);
+  assert.match(signin.text, /Your email address/);
   assert.equal((await call(env, '/api/schedule', { as: null })).status, 401);
   assert.equal((await call(env, '/robots.txt', { as: null })).status, 200);
 });

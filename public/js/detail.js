@@ -62,7 +62,7 @@ function show(v) {
 }
 
 // ---------------------------------------------------------------- assets and rows
-export function openTask(id, { tab = 'details', part = null, adjust = null } = {}) {
+export function openTask(id, { tab = 'details', part = null, adjust = null, about = null } = {}) {
   const task = taskById(id);
   if (!task) { toast('That item isn’t on the schedule any more.', { error: true }); return; }
   const d = drawer(task.name);
@@ -84,7 +84,7 @@ ${tabsMarkup(active, cc.total)}<div id="panel" role="tabpanel" aria-labelledby="
     $('#dt-title', d).focus();
   };
   draw(adjust ? 'details' : tab);
-  if (adjust) editTask($('#panel', d), task, { resolve: adjust });
+  if (adjust) editTask($('#panel', d), task, { resolve: adjust, about });
   return d;
 }
 

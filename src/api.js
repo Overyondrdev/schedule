@@ -403,6 +403,7 @@ export async function handleApi(request, env, path, user) {
         .bind(k, JSON.stringify(v), user.email, nowIso()));
       changes.push({ field: label, from: s[k] ?? null, to: v });
     };
+    if ('guest_email_confirmation' in body) put('guest_email_confirmation', !!body.guest_email_confirmation, 'Guests confirm their email');
     if ('title' in body) put('title', str(body.title, 120) || 'Brand asset delivery schedule', 'Title');
     if ('holidays' in body) put('holidays', dates(body.holidays, 'Holidays'), 'Holidays');
     if ('flagged' in body) {

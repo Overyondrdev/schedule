@@ -24,3 +24,6 @@ a { color: var(--head); text-underline-offset: 4px; }
 form { margin: 0; }
 :focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
 @media (prefers-color-scheme: dark) { .pg-btn:not(.alt) { background: #DAFF6B; border-color: #DAFF6B; color: #1C300B; } }
+.pg-choice { padding: 16px 0; border-top: 1px solid var(--rule); }
+.pg-choice h2 { font: 700 12px/1.3 'Inter Tight', Arial, sans-serif; letter-spacing: .14em; text-transform: uppercase; color: var(--sub); margin: 0 0 10px; }
+.pg-form .pg-btn { justify-self: start; }

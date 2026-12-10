@@ -1,10 +1,10 @@
-// Sending email (guest sign-in links only). Transport, in order:
+// Sending email: only the optional guest email confirmation (owner setting guest_email_confirmation, off by default). Transport, in order:
 //   resend      when the RESEND_API_KEY secret is set (the platform's usual email service; overyondrdev.com verified)
 //   cloudflare  the `send_email` binding EMAIL (Cloudflare Email Routing on overyondrdev.com). It delivers ONLY to
 //               destination addresses verified in Email Routing (Cloudflare emails the person once to confirm). The
 //               binding has no address list in wrangler.jsonc (this repository is public); the schedule's own guest
 //               allowlist decides who is ever sent anything.
-//   off         nothing to send with: logged, and the Editor's personal link is the way in.
+//   off         nothing to send with (logged).
 // Staging never sends: messages go to the staging Outbox (/__staging/outbox).
 import { captureEmails, isStaging } from './staging.js';
 
