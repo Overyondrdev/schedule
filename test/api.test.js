@@ -46,7 +46,9 @@ test('import is idempotent and the stored plan matches the seed', async () => {
   const s = await call(env, '/api/schedule', { as: VIEWER });
   const byName = Object.fromEntries(s.data.tasks.filter((t) => t.kind === 'asset').map((t) => [t.name, s.data.plan.tasks[t.id].final]));
   assert.deepEqual(byName, SEED.expected_output_for_tests.finals);
-  assert.ok(s.data.plan.warnings.some((w) => w.type === 'overbooked' && w.person === 'vp'));
+  assert.ok(!s.data.plan.warnings.some((w) => w.type === 'overbooked'), 'capacity is for the Editor only');
+  const o = await call(env, '/api/schedule', { as: OWNER });
+  assert.ok(o.data.plan.warnings.some((w) => w.type === 'overbooked' && w.person === 'vp' && w.from === '2026-12-14'));
   const row = env.DB.sqlite.prepare('SELECT revision FROM plan_cache').get();
   assert.equal(Number(row.revision), s.data.settings.revision, 'the plan is stored for the current revision');
 });
@@ -167,22 +169,55 @@ test('comments: threads, @mentions to the inbox, replies, the owner adjusts from
   assert.ok(root.resolved_at);
   assert.equal(root.resolution_history_id, adj.data.history_id);
   assert.equal((await call(env, '/api/questions', { as: OWNER })).data.threads.length, 0);
-  // Open items show as flags until resolved.
-  assert.equal(qs.data.open_items.length, 0, 'the fictional seed has none; the import adds them from extras');
+  assert.equal(qs.data.open_items, undefined, 'no open-item flags (owner, 11 Dec 2026)');
 });
 
-test('milestones, V2 phases and open items take comments; open items resolve', async () => {
+test('milestones and V2 phases take comments; open items are gone everywhere', async () => {
   const env = await seeded();
   await call(env, '/api/import', { method: 'POST', as: OWNER, body: { seed: SEED, extras: { open_items: [{ title: 'Who owns copy?', body: 'Website V2' }] } } });
-  const qs = await call(env, '/api/questions', { as: VIEWER });
-  assert.equal(qs.data.open_items.length, 1);
-  const id = qs.data.open_items[0].id;
-  assert.equal((await call(env, '/api/comments', { method: 'POST', as: VIEWER, body: { target_type: 'open_item', target_id: id, body: 'The writer?' } })).status, 201);
   const sched = (await call(env, '/api/schedule', { as: VIEWER })).data;
+  assert.equal(sched.open_items, undefined);
+  assert.equal(env.DB.sqlite.prepare('SELECT COUNT(*) AS n FROM open_items').get().n, 0, 'the import no longer adds open items');
+  assert.equal((await call(env, '/api/questions', { as: VIEWER })).data.open_items, undefined);
+  assert.equal((await call(env, '/api/comments', { method: 'POST', as: VIEWER, body: { target_type: 'open_item', target_id: 'open-1', body: 'x' } })).status, 400);
+  assert.equal((await call(env, '/api/open-items', { method: 'POST', as: OWNER, body: { title: 'x' } })).status, 404);
   assert.equal((await call(env, '/api/comments', { method: 'POST', as: VIEWER, body: { target_type: 'v2', target_id: sched.v2[0].id, body: 'Shortlist ready?' } })).status, 201);
   assert.equal((await call(env, '/api/comments', { method: 'POST', as: VIEWER, body: { target_type: 'milestone', target_id: sched.milestones[0].id, body: 'Fixed?' } })).status, 201);
-  assert.equal((await call(env, `/api/open-items/${id}`, { method: 'PATCH', as: OWNER, body: { resolved: true, resolution: 'The writer' } })).status, 200);
-  assert.equal((await call(env, '/api/questions', { as: VIEWER })).data.open_items.length, 0);
+});
+
+test('the baseline: only the Editor sets it; it records today’s plan, and “behind” is measured against it', async () => {
+  const env = await seeded();
+  assert.equal((await call(env, '/api/baseline', { method: 'POST', as: VIEWER, body: {} })).status, 403);
+  const r = await call(env, '/api/baseline', { method: 'POST', as: OWNER, body: {} });
+  assert.equal(r.status, 200);
+  const s = (await call(env, '/api/schedule', { as: VIEWER })).data;
+  assert.equal(s.settings.baseline.finals.gl, s.plan.tasks.gl.final, 'the baseline is today’s plan: nothing is behind');
+  assert.equal(Object.keys(s.settings.baseline.finals).length, Object.values(s.plan.tasks).filter((t) => t.final).length);
+  // A later change moves the plan, not the baseline.
+  await call(env, '/api/tasks/gl', { method: 'PATCH', as: OWNER, body: { effort: { round1: 13, round2: 3, final: 1 } } });
+  const after = (await call(env, '/api/schedule', { as: VIEWER })).data;
+  assert.ok(after.plan.tasks.gl.final > after.settings.baseline.finals.gl);
+  assert.ok((await call(env, '/api/history?limit=5', { as: VIEWER })).data.items.some((h) => h.action === 'baseline.set'));
+});
+
+test('Requested vs planned is hidden: no requested dates or variances unless the owner turns it on (then for the owner only)', async () => {
+  const env = await seeded();
+  const strip = (d) => {
+    assert.ok(d.tasks.every((t) => !('requested_date' in t)));
+    assert.ok(Object.values(d.plan.tasks).every((p) => !('requested' in p) && !('variance' in p) && !('late' in p)));
+  };
+  strip((await call(env, '/api/schedule', { as: VIEWER })).data);
+  strip((await call(env, '/api/schedule', { as: OWNER })).data);
+  assert.doesNotMatch((await call(env, '/api/export.csv', { as: OWNER })).text.split('\r\n')[0], /Requested|Variance/);
+  assert.equal((await call(env, '/api/settings', { method: 'PATCH', as: VIEWER, body: { show_requested: true } })).status, 403);
+  assert.equal((await call(env, '/api/settings', { method: 'PATCH', as: OWNER, body: { show_requested: true } })).status, 200);
+  const o = (await call(env, '/api/schedule', { as: OWNER })).data;
+  assert.equal(o.tasks.find((t) => t.id === 'booth').requested_date, null);
+  assert.equal(o.tasks.find((t) => t.id === 'bett').requested_date, '2027-01-12');
+  assert.equal(o.plan.tasks.bett.variance, -3);
+  assert.match((await call(env, '/api/export.csv', { as: OWNER })).text.split('\r\n')[0], /Requested,Variance/);
+  strip((await call(env, '/api/schedule', { as: VIEWER })).data);
+  assert.doesNotMatch((await call(env, '/api/export.csv', { as: VIEWER })).text.split('\r\n')[0], /Requested/);
 });
 
 test('history of access changes is for the Editor only; CSV export works', async () => {

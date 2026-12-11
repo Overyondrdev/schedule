@@ -4,69 +4,78 @@ import {
   $, $$, ago, api, avatar, changed, confirmDialog, dialog, fail, fmt, fmtDay, fmtLong, html, icon, isEditor, loadSchedule, nameOf,
   personName, raw, render, ROUND, shownPlan, state, STATUS, taskById, toast, wd,
 } from './core.js';
-import { historyItem, openOpenItem, openTask, openV2 } from './detail.js';
+import { historyItem, openTask, openV2 } from './detail.js';
 import { movedText, preview, rippleMarkup } from './ripple.js';
 import { legend, v2Markup } from './timeline.js';
 
 const pageHead = (eyebrow, title, intro) => html`<header class="page-head"><p class="eb">${eyebrow}</p><h1 id="page-title" tabindex="-1">${title}</h1>${intro ? html`<p class="lede">${intro}</p>` : ''}</header>`;
 
 // ---------------------------------------------------------------- Today
+// Per person: what they work on in the morning and the afternoon (the engine's half-day allocation), what is due or
+// delivered that day, and which assets are in feedback (calendar time, no designer time). Waiting on others is
+// secondary. Weekends and office closures say so.
+const SEG_PHASE = { r1: 'Round 1', r2: 'Round 2', fin: 'Final', onb: 'Onboarding', buf: 'Buffer day' };
 export function todayView(main, date = state.today) {
   const plan = shownPlan();
   const data = state.data;
-  const at = (iso) => state.cal.at(iso);
-  const covers = (s) => { const a = at(s.date); const b = a + Math.ceil(s.off + s.len) - 1; const t = at(date); return state.cal.isWorking(date) && t >= a && t <= b; };
-  const lanes = [...data.people.map((p) => ({ id: p.id, name: p.name, role: p.role_label })), { id: 'external', name: 'Waiting on others', role: 'Printers, translation, partners' }];
-  const working = state.cal.isWorking(date);
+  const cal = state.cal;
+  const working = cal.isWorking(date);
+  const holiday = (data.settings.holidays || []).includes(date);
+  const wd0 = new Date(`${date}T12:00:00Z`).getUTCDay();
+  const day = cal.at(date);
+  // Which segments cover a half-day (slot) of this date: segments run on working days from their start.
+  const covers = (seg, half) => {
+    const start = cal.at(seg.date) * 2 + Math.round(seg.off * 2);
+    const slot = day * 2 + half;
+    return working && slot >= start && slot < start + Math.round(seg.len * 2);
+  };
+  const lanes = data.people.map((p) => ({ id: p.id, name: p.name, role: p.role_label, start: p.start, estimate: p.start_is_estimate }));
   const card = (lane) => {
-    const mine = data.tasks.filter((t) => t.owner === lane.id || (lane.id === 'external' && t.kind === 'external'));
-    const doing = []; const due = []; const feedback = []; const waiting = []; const overdue = [];
+    const mine = data.tasks.filter((t) => t.owner === lane.id);
+    const halves = [[], []];
+    const due = []; const delivered = []; const feedback = []; const waiting = [];
     for (const t of mine) {
       const p = plan.tasks[t.id];
       if (!p) continue;
-      const segs = (p.segments || []).filter(covers);
-      for (const s of segs) (s.type === 'ext' ? waiting : s.type === 'win' ? [] : doing).push({ t, s });
-      if (t.kind === 'asset' && p.status !== 'done') {
-        for (const r of ['round1', 'round2']) if (p.rounds[r].delivered === date) due.push({ t, what: `${ROUND[r]} due` });
-        if (p.final === date) due.push({ t, what: 'Final due' });
-        (p.feedback || []).forEach((f, i) => { if (f === date) feedback.push({ t, what: `Feedback ${i + 1} due back` }); });
-        const delivered = (ph) => data.actuals.some((a) => a.task_id === t.id && a.phase === ph && a.event === 'delivered' && a.status === 'confirmed');
-        for (const r of ['round1', 'round2', 'final']) {
-          const planned = r === 'final' ? p.final : p.rounds[r].delivered;
-          const passed = planned && planned < date;
-          const inProgressPast = t.in_progress && ['round1', 'round2', 'final'].indexOf(t.in_progress.current_phase) > ['round1', 'round2', 'final'].indexOf(r);
-          if (passed && !delivered(r) && !inProgressPast) { overdue.push({ t, what: `${ROUND[r]} was planned ${fmt(planned)}` }); break; }
-        }
-      } else {
-        if (p.final === date) due.push({ t, what: 'Due' });
-        if ((p.feedback || []).includes(date)) feedback.push({ t, what: 'Review day' });
+      for (const seg of p.segments || []) {
+        for (const h of [0, 1]) if (SEG_PHASE[seg.type] && covers(seg, h)) halves[h].push(html`<button type="button" class="link" data-open="${t.id}">${t.name}</button><span class="muted">, ${SEG_PHASE[seg.type]}</span>`);
+        if (seg.type === 'ext' && (covers(seg, 0) || covers(seg, 1))) waiting.push(t);
       }
+      if (t.kind === 'asset' && p.status !== 'done') {
+        for (const r of ['round1', 'round2']) if (p.rounds[r].delivered === date) due.push({ t, what: `${ROUND[r]} goes to feedback` });
+        if (p.final === date) due.push({ t, what: 'Final delivered' });
+      } else if (t.kind !== 'window' && p.final === date) due.push({ t, what: 'Final' });
+      (p.feedback || []).forEach((f, i) => { if (f === date) feedback.push({ t, what: `feedback ${i + 1}` }); });
+      for (const a of data.actuals.filter((x) => x.task_id === t.id && x.date === date && x.status === 'confirmed' && x.event === 'delivered')) delivered.push({ t, what: `${ROUND[a.phase]} delivered` });
     }
-    const item = (x, extra) => html`<li><button type="button" class="link" data-open="${x.t.id}">${x.t.name}</button> <span class="muted">${extra}</span></li>`;
-    const segName = { r1: 'Round 1', r2: 'Round 2', fin: 'Final', onb: 'Onboarding', buf: 'Buffer', ext: 'Waiting', done: 'Done' };
-    const empty = !doing.length && !due.length && !feedback.length && !waiting.length && !overdue.length;
+    const same = halves[0].length && halves[0].map(String).join() === halves[1].map(String).join();
+    const list = (items) => html`${items.map((x, i) => html`${i ? html`<br>` : ''}${x}`)}`;
+    const item = (x) => html`<li><button type="button" class="link" data-open="${x.t.id}">${x.t.name}</button> <span class="muted">${x.what}</span></li>`;
     return html`<section class="card today-card" aria-labelledby="tc-${lane.id}"><h2 class="h2" id="tc-${lane.id}">${lane.name}</h2><p class="muted small">${lane.role}</p>
-${overdue.length ? html`<h3 class="h3 bad">Not marked delivered yet</h3><ul class="plain">${overdue.map((x) => item(x, x.what))}</ul>` : ''}
-${due.length ? html`<h3 class="h3">Due today</h3><ul class="plain">${due.map((x) => item(x, x.what))}</ul>` : ''}
-${feedback.length ? html`<h3 class="h3">Feedback due today</h3><ul class="plain">${feedback.map((x) => item(x, x.what))}</ul>` : ''}
-${doing.length ? html`<h3 class="h3">Working on</h3><ul class="plain">${doing.map((x) => item(x, `${segName[x.s.type] || x.s.type}${x.s.off ? ' (afternoon)' : ''}`))}</ul>` : ''}
-${waiting.length ? html`<h3 class="h3">Blocked, waiting on others</h3><ul class="plain">${waiting.map((x) => item(x, x.t.label || 'waiting'))}</ul>` : ''}
-${empty ? html`<p class="muted">Nothing scheduled${working ? '' : ' (not a working day)'}.</p>` : ''}</section>`;
+${!working ? html`<p class="muted">${holiday ? 'Office closed.' : 'Not a working day.'}</p>` : lane.start && date < lane.start ? html`<p class="muted">Not started yet: starts ${fmtDay(lane.start)}${lane.estimate ? ' (estimate)' : ''}.</p>` : html`
+<dl class="halves">${same ? html`<div><dt>All day</dt><dd>${list(halves[0])}</dd></div>`
+    : html`<div><dt>Morning</dt><dd>${halves[0].length ? list(halves[0]) : html`<span class="muted">Nothing scheduled</span>`}</dd></div><div><dt>Afternoon</dt><dd>${halves[1].length ? list(halves[1]) : html`<span class="muted">Nothing scheduled</span>`}</dd></div>`}</dl>
+${delivered.length || due.length ? html`<h3 class="h3">Due or delivered today</h3><ul class="plain">${[...delivered, ...due].map(item)}</ul>` : ''}
+${feedback.length ? html`<h3 class="h3">In feedback (no designer time)</h3><ul class="plain">${feedback.map(item)}</ul>` : ''}
+${waiting.length ? html`<p class="muted small secondary">Waiting on others: ${waiting.map((t, i) => html`${i ? ', ' : ''}<button type="button" class="link sm" data-open="${t.id}">${t.name}</button>`)}</p>` : ''}`}</section>`;
   };
-  render(main, html`${pageHead('Today', fmtLong(date), working ? 'For each person: what’s due, which feedback comes back, what they’re working on and what’s waiting on others.' : 'This isn’t a working day. Pick another date.')}
-<div class="toolbar"><label class="lbl inline" for="today-date">Show</label><input class="input" type="date" id="today-date" value="${date}">
-<button type="button" class="btn sm" data-day="-1" aria-label="Previous working day">${icon('left')}</button><button type="button" class="btn sm" data-day="1" aria-label="Next working day">${icon('right')}</button>
-${date !== state.today ? html`<button type="button" class="link" data-day="0">Back to today</button>` : ''}</div>
-<div class="cards">${lanes.map(card)}</div>`);
-  $('#today-date', main).addEventListener('change', (e) => todayView(main, e.target.value || state.today));
+  const ext = data.tasks.filter((t) => t.kind === 'external' && t.owner === 'external' && (plan.tasks[t.id] && (plan.tasks[t.id].segments || []).some((g) => covers(g, 0) || covers(g, 1))));
+  const prevDay = cal.days[cal.at(date, { before: true }) - (cal.isWorking(date) ? 1 : 0)];
+  const nextDay = cal.days[cal.at(date) + (cal.isWorking(date) ? 1 : 0)];
+  render(main, html`${pageHead('Today', fmtLong(date), working ? 'What each person works on, by half-day, as planned.' : holiday ? 'Office closed.' : 'Not a working day.')}
+<div class="toolbar" role="group" aria-label="Day"><button type="button" class="btn sm icon" data-go="${prevDay}" aria-label="Previous working day">${icon('left')}</button>
+<label class="sr-only" for="today-date">Date</label><input class="input" type="date" id="today-date" value="${date}">
+<button type="button" class="btn sm icon" data-go="${nextDay}" aria-label="Next working day">${icon('right')}</button>
+${date !== state.today ? html`<button type="button" class="link" data-go="${state.today}">Back to today</button>` : ''}</div>
+<div class="cards">${lanes.map(card)}</div>
+${working && ext.length ? html`<p class="muted small secondary">Waiting on others (printers, translation): ${ext.map((t, i) => html`${i ? ', ' : ''}<button type="button" class="link sm" data-open="${t.id}">${t.name}</button>`)}</p>` : ''}`);
+  const go = (d) => { history.replaceState(null, '', d === state.today ? '/today' : `/today?date=${d}`); todayView(main, d); };
+  $('#today-date', main).addEventListener('change', (e) => go(e.target.value || state.today));
   main.onclick = (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     if (b.dataset.open) openTask(b.dataset.open);
-    if (b.dataset.day != null) {
-      const n = Number(b.dataset.day);
-      todayView(main, n === 0 ? state.today : state.cal.days[state.cal.at(date, { before: n < 0 }) + (state.cal.isWorking(date) ? n : n > 0 ? 0 : 0)] || date);
-    }
+    if (b.dataset.go) go(b.dataset.go);
   };
 }
 
@@ -76,15 +85,14 @@ export function tableView(main, { all = false, sort = 'variance' } = {}) {
   const rows = state.data.tasks.map((t) => ({ t, p: plan.tasks[t.id] || {} })).filter((x) => all || x.t.requested_date);
   const key = { variance: (x) => -(x.p.variance ?? -999), name: (x) => x.t.name.toLowerCase(), final: (x) => x.p.final || 'z', owner: (x) => personName(x.t.owner) };
   rows.sort((a, b) => (key[sort](a) < key[sort](b) ? -1 : key[sort](a) > key[sort](b) ? 1 : 0));
-  const late = rows.filter((x) => x.p.late).length;
-  render(main, html`${pageHead('Requested vs planned', late ? `${late} ${late === 1 ? 'item is' : 'items are'} planned after the date requested` : 'Everything requested is planned on time', 'Variance is in working days: how much later (or earlier) the planned final is than the date it was asked for.')}
+  render(main, html`${pageHead('Requested vs planned', 'Requested vs planned', 'Only you see this page. Variance is in working days between the date asked for and the planned final.')}
 <div class="toolbar"><label class="check"><input type="checkbox" id="tv-all" ${all ? 'checked' : ''}> Show items without a requested date</label>
 <label class="lbl inline" for="tv-sort">Sort by</label><select class="input" id="tv-sort">${[['variance', 'Most late first'], ['final', 'Planned final'], ['owner', 'Owner'], ['name', 'Name']].map(([k, l]) => html`<option value="${k}" ${k === sort ? 'selected' : ''}>${l}</option>`)}</select></div>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Requested vs planned"><table class="tbl">
 <thead><tr><th scope="col">Item</th><th scope="col">Owner</th><th scope="col">Requested</th><th scope="col">Planned final</th><th scope="col" class="num">Variance</th><th scope="col">Status</th></tr></thead>
-<tbody>${rows.map(({ t, p }) => html`<tr class="${p.late ? 'late' : ''}"><th scope="row"><button type="button" class="link" data-open="${t.id}">${t.name}</button></th><td>${personName(t.owner)}</td>
+<tbody>${rows.map(({ t, p }) => html`<tr><th scope="row"><button type="button" class="link" data-open="${t.id}">${t.name}</button></th><td>${personName(t.owner)}</td>
 <td>${t.requested_date ? fmtDay(t.requested_date) : '—'}</td><td>${p.final ? fmtDay(p.final) : p.end ? fmtDay(p.end) : '—'}${p.range_end ? html`<span class="muted"> to ${fmt(p.range_end)}</span>` : ''}</td>
-<td class="num">${p.variance == null ? '—' : p.variance > 0 ? html`<span class="delta later">+${p.variance}</span>` : p.variance < 0 ? html`<span class="delta earlier">−${Math.abs(p.variance)}</span>` : '0'}</td>
+<td class="num">${p.variance == null ? '—' : p.variance > 0 ? `+${p.variance}` : p.variance < 0 ? `−${Math.abs(p.variance)}` : '0'}</td>
 <td>${STATUS[p.status] || '—'}</td></tr>`)}</tbody></table></div>`);
   $('#tv-all', main).addEventListener('change', (e) => tableView(main, { all: e.target.checked, sort }));
   $('#tv-sort', main).addEventListener('change', (e) => tableView(main, { all, sort: e.target.value }));
@@ -103,15 +111,12 @@ export function v2View(main) {
 
 // ---------------------------------------------------------------- Questions: the owner's inbox
 export async function questionsView(main) {
-  render(main, html`${pageHead('Questions', 'Open questions', 'Every unresolved comment on the schedule, and the open items to confirm. Answer, adjust the item, or resolve.')}<p class="muted">Loading…</p>`);
+  render(main, html`${pageHead('Questions', 'Open questions', 'Every unresolved comment and question on the schedule. Answer, adjust the item, or resolve.')}<p class="muted">Loading…</p>`);
   let q; let inbox;
   try { [q, inbox] = await Promise.all([api('questions'), api('inbox')]); } catch (e) { fail(e); return; }
-  const targetLabel = (c) => ({ task: '', milestone: 'Key date · ', v2: 'Website V2 · ', open_item: 'Open item · ' })[c.target_type] || '';
+  const targetLabel = (c) => ({ task: '', milestone: 'Key date · ', v2: 'Website V2 · ' })[c.target_type] || '';
   const unread = inbox.items.filter((n) => !n.read_at);
-  render(main, html`${pageHead('Questions', 'Open questions', 'Every unresolved comment on the schedule, and the open items to confirm. Answer, adjust the item, or resolve.')}
-<section aria-labelledby="q-flags"><h2 class="h2" id="q-flags">To confirm with the VP of Brand <span class="count">${q.open_items.length}</span></h2>
-${q.open_items.length ? html`<ul class="flags">${q.open_items.map((o) => html`<li class="flag-card"><span class="flag-icon" aria-hidden="true">${icon('flag')}</span><div><b>${o.title}</b><p>${o.body}</p></div>
-<button type="button" class="btn sm" data-open-item="${o.id}">${isEditor() ? 'Decide' : 'Discuss'}</button></li>`)}</ul>` : html`<p class="muted">Nothing left to confirm.</p>`}</section>
+  render(main, html`${pageHead('Questions', 'Open questions', 'Every unresolved comment and question on the schedule. Answer, adjust the item, or resolve.')}
 <section aria-labelledby="q-threads"><h2 class="h2" id="q-threads">Unresolved comments <span class="count">${q.threads.length}</span></h2>
 ${q.threads.length ? html`<ul class="threads">${q.threads.map((c) => html`<li class="q-card">${avatar(c.author)}<div class="q-main">
 <p class="q-meta"><b>${nameOf(c.author)}</b> on <button type="button" class="link" data-q="${c.id}" data-type="${c.target_type}" data-id="${c.target_id}" data-part="${c.part || ''}">${targetLabel(c)}${c.target_name || 'an item'}${c.part ? ` · ${({ round1: 'Round 1', feedback1: 'Feedback 1', round2: 'Round 2', feedback2: 'Feedback 2', final: 'Final' })[c.part]}` : ''}</button> <span class="muted">${ago(c.created_at)}${c.replies ? ` · ${c.replies} ${c.replies === 1 ? 'reply' : 'replies'}` : ''}</span></p>
@@ -126,12 +131,10 @@ ${inbox.items.length ? html`<ul class="inbox">${inbox.items.slice(0, 40).map((n)
     const b = e.target.closest('button');
     if (!b) return;
     try {
-      if (b.dataset.openItem) openOpenItem(b.dataset.openItem);
-      else if (b.dataset.adjust) openTask(b.dataset.id, { adjust: b.dataset.adjust, about: q.threads.find((c) => c.id === b.dataset.adjust) });
+      if (b.dataset.adjust) openTask(b.dataset.id, { adjust: b.dataset.adjust, about: q.threads.find((c) => c.id === b.dataset.adjust) });
       else if (b.dataset.q) {
         if (b.dataset.type === 'task') openTask(b.dataset.id, { tab: 'comments', part: b.dataset.part || null });
         else if (b.dataset.type === 'v2') openV2(b.dataset.id);
-        else if (b.dataset.type === 'open_item') openOpenItem(b.dataset.id);
         else { const { openMilestone } = await import('./detail.js'); openMilestone(b.dataset.id); }
       } else if (b.dataset.resolve) { await api(`comments/${b.dataset.resolve}/resolve`, { method: 'POST', body: {} }); toast('Resolved.'); questionsView(main); }
       else if (b.hasAttribute('data-read-all')) { await api('inbox/read', { method: 'POST', body: {} }); state.me.unread = 0; changed('inbox'); questionsView(main); }
@@ -260,7 +263,11 @@ ${state.data.people.map((p) => html`<form class="person-form grid3" data-person=
 <div><label class="lbl" for="nt-k">Kind</label><select class="input" id="nt-k" name="kind"><option value="asset">Asset (auto-scheduled)</option><option value="manual">Scheduled by hand</option><option value="window">Target window</option><option value="external">Waiting on others</option></select></div>
 <div><label class="lbl" for="nt-s">Section</label><select class="input" id="nt-s" name="section">${state.data.sections.map((x) => html`<option value="${x.key}">${x.title}</option>`)}</select></div>
 <div class="full row end"><button type="submit" class="btn">Add, then edit</button></div></form>
-<form id="st-oi" class="grid2" novalidate><div><label class="lbl" for="oi-t">New open item to confirm</label><input class="input" id="oi-t" name="title" required></div><div><label class="lbl" for="oi-b">Details</label><input class="input" id="oi-b" name="body"></div><div class="full row end"><button type="submit" class="btn">Add open item</button></div></form></section>
+</section>
+<section class="card" aria-labelledby="st-plan"><h2 class="h2" id="st-plan">Baseline and hidden views</h2>
+<p>${state.data.settings.baseline ? html`Baseline: the plan agreed on <b>${fmtDay(state.data.settings.baseline.at.slice(0, 10))}</b>. A final date later than it shows as “behind baseline”.` : 'No baseline yet: nothing shows as behind.'}</p>
+<div class="row"><button type="button" class="btn" data-set-baseline>Set today’s plan as the baseline</button></div>
+<label class="check st-toggle"><input type="checkbox" id="st-requested" ${state.data.settings.show_requested === true ? 'checked' : ''}> Show Requested vs planned (only you see it)</label></section>
 <section class="card" aria-labelledby="st-imp"><h2 class="h2" id="st-imp">Import a seed</h2><p class="muted small">A schedule seed file (JSON). Importing is safe to repeat: rows that already exist are left as they are.</p>
 <form id="st-import" class="row" novalidate><input class="input" type="file" id="imp-f" name="file" accept="application/json,.json" aria-label="Seed file"><button type="submit" class="btn">Import</button></form></section>
 <p><a class="btn" href="/api/export.csv" download>${icon('download')} Download CSV</a></p>`);
@@ -319,10 +326,6 @@ ${state.data.people.map((p) => html`<form class="person-form grid3" data-person=
     if (kind !== 'asset') body.segments = [{ date: state.today, off: 0, len: 1, type: kind === 'window' ? 'win' : kind === 'external' ? 'ext' : 'r1' }];
     try { const r = await api('tasks', { method: 'POST', body }); await loadSchedule(); toast(movedText(r.moves)); openTask(r.id); } catch (err) { fail(err); }
   });
-  $('#st-oi', main).addEventListener('submit', async (e) => {
-    e.preventDefault();
-    try { await api('open-items', { method: 'POST', body: { title: e.target.elements.title.value, body: e.target.elements.body.value } }); toast('Added.'); await loadSchedule(); settingsView(main); } catch (err) { fail(err); }
-  });
   $('#st-import', main).addEventListener('submit', async (e) => {
     e.preventDefault();
     const file = $('#imp-f', main).files[0];
@@ -332,7 +335,15 @@ ${state.data.people.map((p) => html`<form class="person-form grid3" data-person=
       toast(r.already ? 'That seed was already imported. Nothing changed.' : `Imported ${r.imported} rows.`); await loadSchedule(); settingsView(main);
     } catch (err) { fail(err); }
   });
+  $('#st-requested', main).addEventListener('change', async (e) => {
+    try { await api('settings', { method: 'PATCH', body: { show_requested: e.target.checked } }); toast(e.target.checked ? 'Requested vs planned is in your menu.' : 'Requested vs planned is hidden.'); await loadSchedule(); settingsView(main); } catch (err) { fail(err); }
+  });
   main.onclick = async (e) => {
+    if (e.target.closest('[data-set-baseline]')) {
+      if (!(await confirmDialog({ title: 'Set as baseline?', text: 'Today’s plan becomes the agreed plan. From now on, a final date that moves later shows as “behind baseline”.', ok: 'Set as baseline' }))) return;
+      try { await api('baseline', { method: 'POST', body: {} }); toast('Baseline set.'); await loadSchedule(); settingsView(main); } catch (err) { fail(err); }
+      return;
+    }
     const b = e.target.closest('[data-ms-del]');
     if (!b) return;
     try { await api(`milestones/${b.dataset.msDel}`, { method: 'PATCH', body: { archived: true } }); toast('Removed.'); await loadSchedule(); settingsView(main); } catch (err) { fail(err); }

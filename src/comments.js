@@ -1,19 +1,19 @@
 // Comments and questions on a specific item: an asset (or one of its rounds / feedback windows), a manual row, a
-// milestone, a Website V2 phase or an open item. Threaded one level (replies), @mentions among the people with access,
+// milestone or a Website V2 phase. Threaded one level (replies), @mentions among the people with access,
 // resolvable. Everyone with access comments; the Editor (or the question's author) resolves.
 //   GET  /api/comments?target_type=&target_id=   threads on one item
 //   POST /api/comments                           { target_type, target_id, part?, parent_id?, body, mentions? }
 //   PATCH /api/comments/<id>                     { body } (own comment)
 //   POST /api/comments/<id>/remove               own comment (or the Editor); the text is hidden, the thread stays
 //   POST /api/comments/<id>/resolve | reopen     { history_id? } (a root comment)
-//   GET  /api/questions                          the Editor's "Open questions": unresolved threads + open items
+//   GET  /api/questions                          the Editor's "Open questions": unresolved threads
 //   GET  /api/inbox, POST /api/inbox/read        { ids? } (all when no ids)
 import { bad, forbidden, json, notFound, readJson } from './http.js';
 import { notifyEditors, notifyPeople } from './inbox.js';
 import { membersForUser } from './members.js';
 import { newId, nowIso, parseJson, str } from './util.js';
 
-const TARGETS = new Set(['task', 'milestone', 'v2', 'open_item']);
+const TARGETS = new Set(['task', 'milestone', 'v2']);
 const PARTS = new Set(['round1', 'feedback1', 'round2', 'feedback2', 'final']);
 const TABLE = { task: 'tasks', milestone: 'milestones', v2: 'v2_phases', open_item: 'open_items' };
 const NAME_COL = { task: 'name', milestone: 'name', v2: 'phase', open_item: 'title' };
@@ -110,8 +110,7 @@ export async function commentsRoute(request, env, path, user) {
       FROM comments c WHERE c.parent_id IS NULL AND c.resolved_at IS NULL AND c.removed_at IS NULL ORDER BY c.created_at DESC LIMIT 200`).all();
     const items = [];
     for (const c of results) items.push({ ...shape(c, user), target_name: await targetName(env, c.target_type, c.target_id) });
-    const open = (await env.DB.prepare('SELECT * FROM open_items WHERE resolved_at IS NULL ORDER BY sort, id').all()).results;
-    return json({ threads: items, open_items: open });
+    return json({ threads: items });
   }
   if (path === 'inbox' && method === 'GET') {
     const { results } = await env.DB.prepare('SELECT * FROM inbox WHERE email = ? ORDER BY id DESC LIMIT 100').bind(user.email).all();

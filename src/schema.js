@@ -104,7 +104,7 @@ export const SCHEMA = [
     sort INTEGER NOT NULL DEFAULT 0, archived_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS v2_phases (id TEXT PRIMARY KEY, phase TEXT NOT NULL, owner TEXT, start TEXT, end TEXT, high_end TEXT, date TEXT,
     reviews INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 0, archived_at TEXT)`,
-  // The handoff's "open items to confirm": flags until the Editor resolves them.
+  // The handoff's "open items to confirm". No longer shown (owner, 11 Dec 2026: "day 1, everything is up for debate"); kept, never dropped.
   `CREATE TABLE IF NOT EXISTS open_items (id TEXT PRIMARY KEY, title TEXT NOT NULL, body TEXT NOT NULL DEFAULT '', sort INTEGER NOT NULL DEFAULT 0,
     resolved_at TEXT, resolved_by TEXT, resolution TEXT)`,
 

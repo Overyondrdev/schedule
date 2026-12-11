@@ -5,7 +5,7 @@
 // database import inserts with INSERT OR IGNORE, so importing the same seed twice changes nothing and never overwrites
 // what the Editor has changed since.
 //
-// Optional `extras` (not part of the handoff seed format): { open_items: [{id?, title, body}], done_segments:
+// Optional `extras` (not part of the handoff seed format): { done_segments:
 // {taskId: [[date, off, len]]}, sections: {key: title}, section_order: [key], plan_from: {personId: date} }.
 import { addDays, isIso, weekday } from '../public/js/engine.js';
 
@@ -21,7 +21,7 @@ export function mondayAfter(iso) {
 const num = (v) => (v == null || v === '' ? null : Number(v));
 const seg = (s) => ({ date: s.start || s.date, off: Number(s.offset_days ?? s.off ?? 0), len: Number(s.days ?? s.len ?? 0), type: String(s.type || 'r1') });
 
-/** seed (+ extras) → { settings, people, sections, tasks, milestones, v2, open_items } (all plain objects). */
+/** seed (+ extras) → { settings, people, sections, tasks, milestones, v2 } (all plain objects). */
 export function seedToRecords(seed, extras = {}) {
   if (!seed || typeof seed !== 'object' || !Array.isArray(seed.people) || !Array.isArray(seed.tasks_auto_scheduled)) {
     throw new Error('Not a schedule seed: it needs people and tasks_auto_scheduled.');
@@ -118,8 +118,7 @@ export function seedToRecords(seed, extras = {}) {
   };
   const sections = keys.map((key, i) => ({ key, title: (extras.sections && extras.sections[key]) || defaultTitle(key), sort: i }));
 
-  const open_items = (extras.open_items || []).map((o, i) => ({ id: o.id || `open-${i + 1}`, title: String(o.title), body: String(o.body || ''), sort: i }));
-  return { settings, people, sections, tasks, milestones, v2, open_items };
+  return { settings, people, sections, tasks, milestones, v2 };
 }
 
 /** The engine's model from records (what the Worker and the browser both feed to computePlan). */

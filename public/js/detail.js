@@ -5,8 +5,8 @@
 // Contributor (own lane): propose "delivered" and attach a file or link. Everyone: comments and questions.
 import { renderThreads } from './comments.js';
 import {
-  $, $$, ago, api, canContribute, changed, commentCount, confirmDialog, fail, fmt, fmtDay, html, icon, isEditor, KIND, loadSchedule,
-  nameOf, personName, raw, render, ROUND, shownPlan, state, STATUS, taskById, toast, todayIso, wd,
+  $, $$, ago, api, behind, canContribute, changed, commentCount, confirmDialog, fail, fmt, fmtDay, html, icon, isEditor, KIND, loadSchedule,
+  nameOf, personName, raw, render, ROUND, showRequested, shownPlan, state, STATUS, taskById, toast, todayIso, wd,
 } from './core.js';
 import { movedText, preview, rippleMarkup } from './ripple.js';
 
@@ -91,10 +91,10 @@ ${tabsMarkup(active, cc.total)}<div id="panel" role="tabpanel" aria-labelledby="
 function statusPill(t) {
   const p = shownPlan().tasks[t.id];
   if (!p) return '';
-  const tone = p.status === 'done' ? 'ok' : p.late || p.status === 'unscheduled' ? 'bad' : p.status === 'in_progress' ? 'info' : '';
+  const tone = p.status === 'done' ? 'ok' : p.status === 'in_progress' ? 'info' : '';
+  const slip = behind(t.id);
   return html`<p class="pills"><span class="pill ${tone}">${STATUS[p.status] || p.status}${p.current_phase ? ` · ${ROUND[p.current_phase]}` : ''}</span>
-${p.late ? html`<span class="pill bad">${wd(p.variance)} later than requested</span>` : ''}
-${p.requested && !p.late && p.variance != null ? html`<span class="pill ok">On time for ${fmt(p.requested)}</span>` : ''}</p>`;
+${slip ? html`<span class="pill">${wd(slip)} behind baseline (${fmt(state.data.settings.baseline.finals[t.id])})</span>` : ''}</p>`;
 }
 
 function detailsInto(panel, t) {
@@ -109,9 +109,10 @@ function detailsInto(panel, t) {
     asset ? ['Priority', t.priority != null ? `#${t.priority} in ${personName(t.owner)}’s queue` : '—'] : null,
     asset && t.effort ? ['Effort', `Round 1 ${t.effort.round1} · Round 2 ${t.effort.round2} · Final ${t.effort.final} designer-days`] : null,
     asset ? ['Earliest start', t.earliest_start ? fmtDay(t.earliest_start) : 'As soon as the queue allows'] : null,
-    ['Requested', t.requested_date ? fmtDay(t.requested_date) : '—'],
+    showRequested() ? ['Requested', t.requested_date ? fmtDay(t.requested_date) : '—'] : null,
     ['Planned final', p.final ? `${fmtDay(p.final)}${p.range_end ? ` (may run to ${fmtDay(p.range_end)})` : ''}` : p.end ? `Ends ${fmtDay(p.end)}` : '—'],
-    t.requested_date && p.variance != null ? ['Requested vs planned', p.variance > 0 ? `${wd(p.variance)} late` : p.variance < 0 ? `${wd(p.variance)} early` : 'On the day'] : null,
+    showRequested() && t.requested_date && p.variance != null ? ['Requested vs planned', p.variance > 0 ? `${wd(p.variance)} after` : p.variance < 0 ? `${wd(p.variance)} before` : 'On the day'] : null,
+    state.data.settings.baseline && state.data.settings.baseline.finals[t.id] ? ['Baseline final', fmtDay(state.data.settings.baseline.finals[t.id])] : null,
     t.review_every_days ? ['Review cadence', `Every ${t.review_every_days} working days`] : null,
     t.final_link ? ['Final file', raw(html`<a href="${t.final_link}" target="_blank" rel="noopener noreferrer">${shortLink(t.final_link)}</a>`)] : null,
   ].filter(Boolean);
@@ -162,7 +163,7 @@ function pathMarkup(t, p, acts, files) {
     const late = k.startsWith('feedback') && (p.late_feedback || [])[Number(k.slice(-1)) - 1];
     return html`<li class="step-${k.startsWith('feedback') ? 'fb' : k} ${isDone ? 'is-done' : ''}">
 <div class="p-dot" aria-hidden="true"></div><div class="p-main">
-<div class="p-head"><b>${label}</b> <span class="muted">${date ? `${isDone ? '' : `${what} `}${fmtDay(date)}` : '—'}</span>${late ? html` <span class="pill bad">Came back late</span>` : ''}${isDone ? html` <span class="pill ok">${k.startsWith('feedback') ? 'Back' : 'Delivered'}</span>` : ''}</div>
+<div class="p-head"><b>${label}</b> <span class="muted">${date ? `${isDone ? '' : `${what} `}${fmtDay(date)}` : '—'}</span>${late ? html` <span class="pill">Came back later than planned</span>` : ''}${isDone ? html` <span class="pill ok">${k.startsWith('feedback') ? 'Back' : 'Delivered'}</span>` : ''}</div>
 ${here.length ? html`<ul class="acts">${here.map((a) => actualLine(a, files))}</ul>` : ''}
 <div class="p-acts">
 ${!k.startsWith('feedback') && !isDone && isEditor() ? html`<button type="button" class="btn sm" data-deliver="${k}">Mark delivered</button>` : ''}
@@ -261,7 +262,7 @@ function readPatch(form, t) {
   put('name', val(form, 'name'));
   put('note', val(form, 'note'));
   if (form.elements.owner) put('owner', val(form, 'owner'));
-  put('requested_date', val(form, 'requested_date') || null);
+  if (form.elements.requested_date) put('requested_date', val(form, 'requested_date') || null);
   if (t.kind === 'asset') {
     const eff = { round1: numOrNull(val(form, 'e1')) ?? 0, round2: numOrNull(val(form, 'e2')) ?? 0, final: numOrNull(val(form, 'ef')) ?? 0 };
     if (JSON.stringify(eff) !== JSON.stringify(t.effort)) patch.effort = eff;
@@ -314,7 +315,7 @@ ${about ? html`<blockquote class="about"><b>${nameOf(about.author)} asked:</b> $
 <div class="full"><label class="lbl" for="ef-name">Name</label><input class="input" id="ef-name" name="name" value="${t.name}" required maxlength="160"></div>
 <div class="full"><label class="lbl" for="ef-note">Note</label><input class="input" id="ef-note" name="note" value="${t.note}" maxlength="600"></div>
 ${t.kind !== 'onboarding' ? html`<div><label class="lbl" for="ef-owner">Owner</label><select class="input" id="ef-owner" name="owner">${people.map((p) => html`<option value="${p.id}" ${p.id === t.owner ? 'selected' : ''}>${p.name}</option>`)}${t.kind === 'external' ? html`<option value="external" ${t.owner === 'external' ? 'selected' : ''}>Outside the team</option>` : ''}</select></div>` : ''}
-<div><label class="lbl" for="ef-req">Requested by</label><input class="input" type="date" id="ef-req" name="requested_date" value="${t.requested_date || ''}"></div>
+${showRequested() ? html`<div><label class="lbl" for="ef-req">Requested by</label><input class="input" type="date" id="ef-req" name="requested_date" value="${t.requested_date || ''}"></div>` : ''}
 ${t.kind === 'asset' ? html`
 <fieldset class="full effort"><legend class="lbl">Effort (designer-days, half-day steps)</legend><div class="row">
 <label>Round 1 <input class="input num" type="number" name="e1" min="0" step="0.5" value="${t.effort ? t.effort.round1 : 1}"></label>
@@ -477,15 +478,5 @@ export function openV2(id) {
       { name: 'start', label: 'Start', type: 'date', value: p.start }, { name: 'end', label: 'End', type: 'date', value: p.end }, { name: 'high_end', label: 'May run to', type: 'date', value: p.high_end },
       { name: 'date', label: 'Date (launch)', type: 'date', value: p.date }, { name: 'note', label: 'Note', value: p.note, full: true }],
     save: async (b) => { await api(`v2/${id}`, { method: 'PATCH', body: b }); toast('Saved.'); await loadSchedule(); current && current.d.close(); openV2(id); },
-  });
-}
-export function openOpenItem(id) {
-  const o = state.data.open_items.find((x) => x.id === id);
-  if (!o) return;
-  simpleDrawer({
-    type: 'open_item', id, eyebrow: o.resolved_at ? 'Open item · resolved' : 'Open item to confirm', title: o.title, note: o.body,
-    facts: o.resolved_at ? [['Resolved', `${nameOf(o.resolved_by)} · ${ago(o.resolved_at)}`], ['Answer', o.resolution || '—']] : [['Status', 'Waiting for the VP of Brand’s decision']],
-    editFields: [{ name: 'title', label: 'Title', value: o.title, full: true }, { name: 'body', label: 'Details', type: 'textarea', value: o.body, full: true }, { name: 'resolved', label: 'Resolved', type: 'checkbox', value: !!o.resolved_at }, { name: 'resolution', label: 'Decision', value: o.resolution, full: true }],
-    save: async (b) => { await api(`open-items/${id}`, { method: 'PATCH', body: b }); toast('Saved.'); await loadSchedule(); current && current.d.close(); openOpenItem(id); },
   });
 }
