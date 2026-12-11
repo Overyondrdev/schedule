@@ -36,6 +36,9 @@ comment). README.md has every feature, the engine, sign-in, roles, data, API, se
   token-only `GET /api/ops/health`. Signed-out pages → 302 to `/signin`, API → 401. `workers_dev` and
   `preview_urls` stay `false`. No Cloudflare Access fallback.
 - **Keep `src/yondr-session.js` byte-identical** to `overyondr-website-v1/auth/src/session.js` (CI compares).
+- **Brand fonts** (handbook 13 "Brand type"): `src/yondr-fonts.js` and `public/yondr-type.css` are unchanged copies of
+  overyondr-website-v1 `scripts/shared/` (CI compares). Font files never in this repository; `/fonts/*` is served from
+  R2 (`YONDR_FONTS`) only after the access check. The signed-out pages (`pages.css`) keep the open-licence fonts.
 - **Guests** (owner's decision, README "Sign-in"): email address only, guest members only, never @overyondr.com;
   host-only `__Host-` cookie, hashed, rolling 90 days, revocable; every sign-in in History and the Editor's Inbox.
   Don't widen it (no other hosts, no staff via the email box, no edit rights).
@@ -45,7 +48,7 @@ comment). README.md has every feature, the engine, sign-in, roles, data, API, se
 - **Never commit** secrets, personal email addresses, or the real schedule seed (this repository is public). Tests and
   staging use the fictional people and the fictional seed.
 - Front end: no inline scripts or `style=`; render with `html`/`render()` from `public/js/core.js`; brand tokens in
-  `public/app.css` (Fraunces + Inter Tight, the handoff palette; Lichen never as text on light); light and dark;
+  `public/app.css` (brand type Exposure + Milling from the shared `public/yondr-type.css`, the handoff palette; Lichen never as text on light); light and dark;
   every drag has a keyboard alternative; works at 375 px; `prefers-reduced-motion`.
 - No runtime dependencies (ask first). Dev dependencies: `wrangler`, `@playwright/test`. Keep `public/` < 1 MB.
 - **Docs move with code**: README.md, and the handbook in overyondr-website-v1 when the platform picture changes.
