@@ -6,7 +6,7 @@ import { expectCleanLayout } from './layout.mjs';
 import { P, pageAs, reset, settle } from './helpers.mjs';
 
 const WIDTHS = [375, 768, 1280, 1440];
-const PAGES = ['/', '/today', '/table', '/v2', '/questions', '/history', '/members', '/settings'];
+const PAGES = ['/', '/today', '/today?date=2027-01-06', '/v2', '/questions', '/history', '/members', '/settings'];
 const SHOTS = process.env.E2E_SHOTS || '';
 test.beforeAll(async () => { await reset(); });
 
@@ -20,7 +20,7 @@ for (const scheme of ['light', 'dark']) {
         const sideways = await p.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
         expect(sideways, `${path} scrolls sideways at ${width}`).toBeLessThanOrEqual(0);
         await expectCleanLayout(p, `${path} at ${width}px (${scheme})`, { ignore: '.stg-ribbon, .gscroll, [data-layout-ignore]', tabStrip: { wide: 0, narrow: 0 } });
-        if (SHOTS) await p.screenshot({ path: `${SHOTS}/${path === '/' ? 'timeline' : path.slice(1)}-${width}-${scheme}.png` });
+        if (SHOTS) await p.screenshot({ path: `${SHOTS}/${path === '/' ? 'timeline' : path.slice(1).replace(/[?=]/g, '-')}-${width}-${scheme}.png` });
       }
       if (SHOTS) {
         await p.goto('/#item=gl');

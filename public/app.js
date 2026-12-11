@@ -4,8 +4,8 @@
 //   /questions  Open questions and the inbox                       /history    Every change
 //   /members    Who has access (Editor)                            /settings   Calendar, people, key dates (Editor)
 import { computePlan } from './js/engine.js';
-import { $, $$, api, changed, dialog, fail, fmt, html, icon, isEditor, loadSchedule, onChange, personName, raw, render, scenarioModel, shownPlan, state, taskById, todayIso, toast, wd } from './js/core.js';
-import { openMilestone, openOpenItem, openTask, openV2 } from './js/detail.js';
+import { $, $$, api, changed, confirmDialog, dialog, fail, fmt, fmtDay, html, icon, isEditor, loadSchedule, nameOf, onChange, personName, raw, render, scenarioModel, showRequested, shownPlan, state, taskById, todayIso, toast, wd } from './js/core.js';
+import { openMilestone, openTask, openV2 } from './js/detail.js';
 import { ganttMarkup, legend, ZOOM } from './js/timeline.js';
 import { historyView, membersView, questionsView, reorderDialog, settingsView, tableView, todayView, v2View } from './js/views.js';
 
@@ -29,13 +29,14 @@ $('#theme-btn').addEventListener('click', () => {
 
 // ---------------------------------------------------------------- routing
 const ROUTES = {
-  '/': ['Timeline', timelineView], '/today': ['Today', (m) => todayView(m)], '/table': ['Requested vs planned', (m) => tableView(m)],
+  '/': ['Timeline', timelineView], '/today': ['Today', (m) => { const d = new URLSearchParams(location.search).get('date'); todayView(m, /^\d{4}-\d{2}-\d{2}$/.test(d || '') ? d : state.today); }], '/table': ['Requested vs planned', (m) => tableView(m)],
   '/v2': ['Website V2', v2View], '/questions': ['Questions', questionsView], '/history': ['History', historyView],
   '/members': ['Members', membersView], '/settings': ['Settings', settingsView],
 };
 function route() {
   let path = location.pathname.replace(/\/+$/, '') || '/';
   if ((path === '/members' || path === '/settings') && !isEditor()) path = '/';
+  if (path === '/table' && !showRequested()) path = '/';
   const [title, view] = ROUTES[path] || ROUTES['/'];
   document.title = `${title} · Brand Schedule`;
   $$('.nav a').forEach((a) => { if (a.getAttribute('href') === path) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
@@ -62,18 +63,23 @@ document.addEventListener('click', (e) => {
 window.addEventListener('popstate', route);
 
 // ---------------------------------------------------------------- timeline page
-function warnings(plan) {
+// Quiet notes only (owner, 11 Dec 2026): no banners about capacity or lateness. Capacity is a small chip on the lane
+// (Editors only); "behind" is only ever measured against the baseline the owner saved.
+function notes(plan) {
   const data = state.data;
-  const over = plan.warnings.filter((w) => w.type === 'overbooked');
   const unsched = plan.warnings.filter((w) => w.type === 'unscheduled');
   const proposals = data.actuals.filter((a) => a.status === 'proposed');
-  const open = data.open_items.filter((o) => !o.resolved_at);
   return html`
-${over.map((o) => html`<div class="alert bad" role="alert">${icon('alert')}<div><b>${personName(o.person)} is overbooked ${fmt(o.from)} – ${fmt(o.to)}.</b>
-<span>${o.demand} days of work planned for ${o.available} working days.<span class="ob-weeks"> ${o.weeks.map((w) => `Week of ${fmt(w.week)}: ${w.demand} for ${w.available}`).join(' · ')}.</span></span></div></div>`)}
-${unsched.length ? html`<div class="alert bad">${icon('alert')}<div><b>${unsched.length} ${unsched.length === 1 ? 'asset can’t' : 'assets can’t'} be scheduled.</b> <span>${unsched.map((u) => (taskById(u.task) || {}).name).join(', ')}: a dependency is never met.</span></div></div>` : ''}
-${proposals.length && isEditor() ? html`<div class="alert info">${icon('check')}<div><b>${proposals.length} ${proposals.length === 1 ? 'delivery' : 'deliveries'} to confirm.</b> ${proposals.map((p) => html`<button type="button" class="link" data-open="${p.task_id}">${(taskById(p.task_id) || {}).name}</button> `)}</div></div>` : ''}
-${open.length ? html`<div class="alert warn">${icon('flag')}<div><b>${open.length} open ${open.length === 1 ? 'item' : 'items'} to confirm with the VP of Brand.</b> <span class="oi-list">${open.slice(0, 5).map((o) => html`<button type="button" class="link" data-open-item="${o.id}">${o.title}</button> · `)}</span><a href="/questions" data-nav>See all questions</a></div></div>` : ''}`;
+${proposals.length && isEditor() ? html`<p class="note-line">${icon('check', 16)}<span><b>${proposals.length} ${proposals.length === 1 ? 'delivery' : 'deliveries'} to confirm:</b> ${proposals.map((p, i) => html`${i ? ', ' : ''}<button type="button" class="link" data-open="${p.task_id}">${(taskById(p.task_id) || {}).name}</button>`)}</span></p>` : ''}
+${unsched.length ? html`<p class="note-line">${icon('alert', 16)}<span>${unsched.length} ${unsched.length === 1 ? 'asset isn’t' : 'assets aren’t'} scheduled yet (a dependency is never met): ${unsched.map((u) => (taskById(u.task) || {}).name).join(', ')}.</span></p>` : ''}`;
+}
+
+function capacityDialog(person) {
+  const o = state.plan.warnings.filter((w) => w.type === 'overbooked' && w.person === person);
+  dialog({ title: `${personName(person)}: capacity`, body: html`${o.map((w) => html`<p><b>${fmt(w.from)} – ${fmt(w.to)}:</b> ${w.demand} days of work planned for ${w.available} working days.</p>
+<table class="tbl"><thead><tr><th scope="col">Week of</th><th scope="col" class="num">Planned</th><th scope="col" class="num">Available</th></tr></thead>
+<tbody>${w.weeks.map((x) => html`<tr><th scope="row">${fmt(x.week)}</th><td class="num">${x.demand}</td><td class="num">${x.available}</td></tr>`)}</tbody></table>`)}
+<p class="muted small">Only you see this. It counts the days of work on ${personName(person)}’s rows against their working days.</p>` });
 }
 
 function scenarioBar() {
@@ -87,44 +93,44 @@ function scenarioBar() {
 <div class="row"><button type="button" class="btn sm" data-end-scenario>End what-if</button></div></div>`;
 }
 
-function hero() {
-  const plan = shownPlan();
-  const finals = Object.values(plan.tasks).map((p) => p.final || p.end).filter(Boolean).sort();
-  const firstMonth = fmt('2026-12-01', { month: 'short', year: 'numeric' });
-  const last = finals[finals.length - 1];
+function head() {
   const s = state.data.settings;
+  const base = s.baseline;
   const hol = (s.holidays || []).slice().sort();
-  const assets = state.data.tasks.filter((t) => t.kind === 'asset').length;
-  return html`<header class="hero"><div class="wrap">
-<p class="eb">${s.title} · ${firstMonth} – ${last ? fmt(last, { month: 'short', year: 'numeric' }) : ''}${s.as_of ? ` · Updated ${fmt(lastChange() || s.as_of)}` : ''}</p>
-<h1 id="page-title" tabindex="-1">Every asset gets two rounds of feedback, one day each, then a final file.</h1>
-<p>${assets} assets planned across ${state.data.people.length} people; every date comes from the plan and moves when something changes.${hol.length ? ` Office closed ${fmt(hol[0])} – ${fmt(hol[hol.length - 1])}.` : ''}</p></div></header>`;
+  return html`<header class="page-head"><p class="eb">${s.title}</p>
+<h1 id="page-title" tabindex="-1">Timeline</h1>
+<p class="lede">Every asset gets two rounds of feedback, one day each, then a final file.${hol.length ? ` Office closed ${fmt(hol[0])} – ${fmt(hol[hol.length - 1])}.` : ''}</p>
+${base ? html`<p class="muted small">Baseline: the plan agreed on ${fmtDay(base.at.slice(0, 10))}${base.by && base.by.includes('@') ? ` (${nameOf(base.by)})` : ''}.</p>` : ''}</header>`;
 }
-const lastChange = () => state.data.tasks.map((t) => (t.updated_at || '').slice(0, 10)).filter(Boolean).sort().pop() || null;
 
 function timelineView(m) {
   const plan = shownPlan();
   const before = state.scenario ? state.plan : null;
-  render(m, html`${hero()}<div class="band"><div class="wrap">
-<div class="warnings">${warnings(plan)}</div>${scenarioBar()}
+  render(m, html`<div class="band"><div class="wrap">${head()}
+<div class="notes">${notes(plan)}</div>${scenarioBar()}
 <div class="toolbar tl-tools" role="toolbar" aria-label="Timeline">
 <div class="seg" role="group" aria-label="Zoom">${Object.keys(ZOOM).map((z) => html`<button type="button" class="seg-btn" aria-pressed="${z === zoom}" data-zoom="${z}">${z[0].toUpperCase() + z.slice(1)}</button>`)}</div>
 <button type="button" class="btn sm" data-jump>${icon('today')} Today</button>
 <button type="button" class="btn sm" data-scenario aria-pressed="${!!state.scenario}">${icon('sliders')} What-if</button>
 <span class="spacer"></span>
+${isEditor() && !state.scenario ? html`<button type="button" class="btn sm" data-baseline>${icon('flag')} Set as baseline</button>` : ''}
 <button type="button" class="btn sm" data-print>${icon('print')} Print</button><a class="btn sm" href="/api/export.csv" download>${icon('download')} CSV</a></div>
 ${legend()}
 <div class="gscroll" tabindex="0" role="region" aria-label="Timeline, scrolls sideways">${ganttMarkup({ zoom, before })}</div>
-<p class="note">Designers work on other assets during each feedback day, so feedback costs calendar time but not design time. Feedback that comes in late moves that asset’s dates by the same amount. After round 2, only fixes go into the final file, no new direction.${(state.data.settings.flagged || []).length ? ` ${state.data.settings.flagged.map((f) => `${f.name} (${fmt(f.date)})`).join(' and ')} ${state.data.settings.flagged.length === 1 ? 'counts' : 'count'} as working days.` : ''}</p>
+<p class="note">Designers work on other assets during each feedback day, so feedback costs calendar time but not design time. Feedback that comes back after its day moves that asset’s dates by the same amount. After round 2, only fixes go into the final file, no new direction.${(state.data.settings.flagged || []).length ? ` ${state.data.settings.flagged.map((f) => `${f.name} (${fmt(f.date)})`).join(' and ')} ${state.data.settings.flagged.length === 1 ? 'counts' : 'count'} as working days.` : ''}</p>
 </div></div>`);
   const sc = $('.gscroll', m);
   const todayX = () => { const l = $('.vl.today', m); return l ? (parseFloat(l.style.left) / 100) * ($('.gantt .gt', m).offsetWidth) : 0; };
   requestAnimationFrame(() => { sc.scrollLeft = Math.max(0, todayX() - 3 * 5 * (ZOOM[zoom] || 24)); });
   m.onclick = async (e) => {
-    const b = e.target.closest('[data-open],[data-reorder],[data-milestone],[data-zoom],[data-jump],[data-scenario],[data-print],[data-end-scenario],[data-undo-op],[data-open-item]');
+    const b = e.target.closest('[data-open],[data-reorder],[data-milestone],[data-zoom],[data-jump],[data-scenario],[data-print],[data-end-scenario],[data-undo-op],[data-capacity],[data-baseline]');
     if (!b) return;
     if (b.dataset.open) openTask(b.dataset.open);
-    else if (b.dataset.openItem) openOpenItem(b.dataset.openItem);
+    else if (b.dataset.capacity) capacityDialog(b.dataset.capacity);
+    else if (b.hasAttribute('data-baseline')) {
+      if (!(await confirmDialog({ title: 'Set as baseline?', text: 'Today’s plan becomes the agreed plan. From now on, a final date that moves later shows as “behind baseline”.', ok: 'Set as baseline' }))) return;
+      try { await api('baseline', { method: 'POST', body: {} }); toast('Baseline set. Nothing is behind it.'); await loadSchedule(); } catch (err) { fail(err); }
+    }
     else if (b.dataset.reorder) reorderDialog(b.dataset.reorder);
     else if (b.dataset.milestone) openMilestone(b.dataset.milestone);
     else if (b.dataset.zoom) { zoom = b.dataset.zoom; setPref('zoom', zoom); timelineView(m); }
@@ -143,6 +149,7 @@ function header() {
   $('#who-name').textContent = me.name || me.email;
   $('#who-role').textContent = me.editor ? 'Editor' : me.role === 'contributor' ? `Contributor · ${personName(me.lane)}` : 'Viewer';
   $$('[data-editor-only]').forEach((el) => { el.hidden = !me.editor; });
+  $$('[data-requested-only]').forEach((el) => { el.hidden = !showRequested(); });
   const n = me.unread || 0;
   const badge = $('#inbox-count');
   badge.textContent = n > 99 ? '99+' : String(n);
@@ -157,7 +164,7 @@ function header() {
 }
 
 onChange((what) => {
-  if (what === 'inbox') header();
+  if (what === 'inbox' || (what === 'schedule' && state.me)) header();
   if (what === 'scenario' && state.scenario) {
     state.scenario.plan = computePlan(scenarioModel());
     if ((location.pathname.replace(/\/+$/, '') || '/') === '/') timelineView(main);

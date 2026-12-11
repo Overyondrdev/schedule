@@ -1,7 +1,7 @@
 // The timeline: a Gantt chart drawn like the reference page (percentage positions on a Mon–Fri grid; weekends take no
 // space, office closures are hatched). Every date comes from the data and the engine's plan.
 import { addDays, gridIndex, mondayOf, v2Reviews } from './engine.js';
-import { commentCount, fmt, fmtDay, html, isEditor, personName, raw, shownPlan, state, wd } from './core.js';
+import { behind, commentCount, fmt, fmtDay, html, isEditor, personName, raw, shownPlan, state, wd } from './core.js';
 
 const ORIGIN = '2026-11-30';
 export const ZOOM = { compact: 16, standard: 24, wide: 36 };
@@ -65,11 +65,11 @@ function taskRow(task, plan, before, slots) {
   const delta = moved && b.final && p.final ? state.cal.at(p.final) - state.cal.at(b.final) : null;
   const cc = commentCount('task', task.id);
   const proposals = state.data.actuals.filter((a) => a.task_id === task.id && a.status === 'proposed').length;
-  const late = p && p.late;
+  const slip = behind(task.id, plan);
   return html`<div class="gr${moved ? ' moved' : ''}" data-task="${task.id}">
 <div class="gl"><button type="button" class="gl-btn" data-open="${task.id}">${task.name}${moved && delta != null ? html` <span class="delta ${delta > 0 ? 'later' : 'earlier'}">${delta > 0 ? '+' : '−'}${wd(delta)}</span>` : ''}</button>
-<small>${task.note}${late ? html` <span class="flag late">Late ${wd(p.variance)}</span>` : ''}${p && p.status === 'unscheduled' ? html` <span class="flag late">Can’t be scheduled</span>` : ''}</small>
-${cc.open || proposals ? html`<span class="gl-badges">${cc.open ? html`<span class="badge" title="${cc.open} open ${cc.open === 1 ? 'question' : 'questions'}">${raw('<svg class="i" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chat"/></svg>')}${cc.open}</span>` : ''}${proposals && isEditor() ? html`<span class="badge warn" title="Delivery to confirm">To confirm</span>` : ''}</span>` : ''}</div>
+<small>${task.note}${slip ? html` <span class="chip quiet" title="Planned final ${fmt(p.final)}; the baseline said ${fmt(state.data.settings.baseline.finals[task.id])}">${wd(slip)} behind baseline</span>` : ''}${p && p.status === 'unscheduled' ? html` <span class="chip quiet">Not scheduled yet</span>` : ''}</small>
+${cc.open || proposals ? html`<span class="gl-badges">${cc.open ? html`<span class="badge" title="${cc.open} open ${cc.open === 1 ? 'question' : 'questions'}">${raw('<svg class="i" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chat"/></svg>')}${cc.open}</span>` : ''}${proposals && isEditor() ? html`<span class="badge" title="Delivery to confirm">To confirm</span>` : ''}</span>` : ''}</div>
 <div class="gt" data-open="${task.id}">${raw(bars)}${due}</div></div>`;
 }
 
@@ -77,7 +77,7 @@ ${cc.open || proposals ? html`<span class="gl-badges">${cc.open ? html`<span cla
 function keyDates(data, slots, today, px = 24) {
   const pc = (v) => `${((v / slots) * 100).toFixed(3)}%`;
   const items = [];
-  items.push({ date: today, name: 'Today', soft: true, off: 0.5, kind: 'today' });
+  items.push({ date: today, name: 'Today', soft: false, off: 0.5, kind: 'today' });
   for (const m of data.milestones) items.push({ date: m.date, end: m.end, name: m.end ? `${m.name} ${fmt(m.date)}–${fmt(m.end).replace(/^[A-Za-z]+ /, '')}` : m.name, soft: m.soft, off: m.end ? 0 : 0.5, id: m.id });
   // Office closures: runs of holidays shown as one "Office closed" label.
   const hol = [...(data.settings.holidays || [])].sort();
@@ -101,7 +101,7 @@ function keyDates(data, slots, today, px = 24) {
     ends[line] = left + width;
     lines = Math.max(lines, line + 1);
     const tag = it.id ? 'button' : 'span';
-    pills += `<${tag} ${tag === 'button' ? `type="button" data-milestone="${it.id}"` : ''} class="evl${it.soft ? ' soft' : ''} line${line}" data-l="calc(${pc(x)} - 2px)" title="${fmtDay(it.date)}">${html`${it.name}`}</${tag}>`;
+    pills += `<${tag} ${tag === 'button' ? `type="button" data-milestone="${it.id}"` : ''} class="evl${it.soft ? ' soft' : ''}${it.kind === 'today' ? ' today' : ''} line${line}" data-l="calc(${pc(x)} - 2px)" title="${fmtDay(it.date)}">${html`${it.name}`}</${tag}>`;
   });
   let over = '';
   for (const r of runs) {
@@ -141,7 +141,7 @@ export function ganttMarkup({ zoom = 'standard', before = null } = {}) {
     const ob = over.filter((o) => o.person === s.key);
     const queue = lane && list.some((t) => t.kind === 'asset');
     rows += html`<div class="gr ph"><div class="gl"><span class="ph-title">${s.title}</span>
-${ob.map((o) => html`<span class="flag over" title="${o.demand} days of work for ${o.available} working days">Overbooked ${fmt(o.from)} – ${fmt(o.to)}</span>`)}
+${isEditor() ? ob.map((o) => html`<button type="button" class="chip quiet cap" data-capacity="${s.key}" title="${o.demand} days of work planned for ${o.available} working days. Click for the weeks.">Over capacity ${fmt(o.from)}–${fmt(o.to)}</button>`) : ''}
 ${queue && isEditor() ? html`<button type="button" class="btn sm" data-reorder="${s.key}">Reorder queue</button>` : ''}</div><div class="gt"></div></div>`;
     for (const t of list) rows += taskRow(t, plan, before, slots);
   }

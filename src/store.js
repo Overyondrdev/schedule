@@ -42,7 +42,7 @@ export async function loadSettings(env) {
 /** Everything the app shows, in one go (the data is small: tens of rows). */
 export async function loadAll(env, { archived = false } = {}) {
   const q = (sql) => env.DB.prepare(sql);
-  const [people, sections, tasks, deps, actuals, files, milestones, v2, openItems] = await env.DB.batch([
+  const [people, sections, tasks, deps, actuals, files, milestones, v2] = await env.DB.batch([
     q('SELECT * FROM people ORDER BY sort, id'),
     q('SELECT * FROM sections ORDER BY sort, key'),
     q(`SELECT * FROM tasks ${archived ? '' : 'WHERE archived_at IS NULL'} ORDER BY sort, id`),
@@ -51,7 +51,6 @@ export async function loadAll(env, { archived = false } = {}) {
     q('SELECT id, task_id, name, type, size, by_email, at FROM files ORDER BY at'),
     q('SELECT * FROM milestones WHERE archived_at IS NULL ORDER BY date, sort'),
     q('SELECT * FROM v2_phases WHERE archived_at IS NULL ORDER BY sort, start'),
-    q('SELECT * FROM open_items ORDER BY sort, id'),
   ]);
   const settings = await loadSettings(env);
   return {
@@ -63,7 +62,6 @@ export async function loadAll(env, { archived = false } = {}) {
     files: files.results,
     milestones: milestones.results.map((m) => ({ ...m, soft: !!m.soft })),
     v2: v2.results,
-    open_items: openItems.results,
   };
 }
 
@@ -163,6 +161,5 @@ export function importStatements(env, records, by) {
     out.push(p('INSERT OR IGNORE INTO v2_phases (id, phase, owner, start, end, high_end, date, reviews, note, sort) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
       v.id, v.phase, v.owner, v.start, v.end, v.high_end, v.date, v.reviews, v.note, v.sort));
   }
-  for (const o of records.open_items) out.push(p('INSERT OR IGNORE INTO open_items (id, title, body, sort) VALUES (?, ?, ?, ?)', o.id, o.title, o.body, o.sort));
   return out;
 }

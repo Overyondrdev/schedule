@@ -7,12 +7,6 @@ import { TEST_PEOPLE } from './test-people.js';
 import { nowIso } from './util.js';
 
 export const SAMPLE_EXTRAS = {
-  open_items: [
-    { title: 'Head of Brand overbooked Dec 14 – Jan 15', body: 'Push the website update back a week, or limit the request system to two rounds?' },
-    { title: 'Regional package is late', body: 'Add a second freelancer for localization?' },
-    { title: 'Durations still estimated', body: 'Colour palette, expo booth materials, and every printer and shipping lead time.' },
-    { title: 'Senior designer start date is an estimate', body: 'Every date in that lane moves with the real start.' },
-  ],
   done_segments: { fly: [['2026-12-01', 0, 4], ['2026-12-08', 0, 4]], deck: [['2026-12-07', 0, 5]] },
   section_order: ['tess', 'vp', 'windows', 'website', 'sr_designer', 'external'],
 };

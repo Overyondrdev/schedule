@@ -192,3 +192,14 @@ export const commentCount = (type, id) => {
   const c = state.data && state.data.comment_counts.find((x) => x.target_type === type && x.target_id === id);
   return c ? { total: c.n, open: c.open } : { total: 0, open: 0 };
 };
+
+// ---------- the baseline (the agreed plan) and what is hidden ----------
+/** Working days a task's planned final is behind the baseline the owner saved (0 when on or ahead, or no baseline). */
+export function behind(id, plan = shownPlan()) {
+  const base = state.data && state.data.settings && state.data.settings.baseline;
+  const p = plan && plan.tasks[id];
+  if (!base || !base.finals || !base.finals[id] || !p || !p.final || p.status === 'done' && p.final <= base.finals[id]) return 0;
+  return Math.max(0, state.cal.at(p.final) - state.cal.at(base.finals[id]));
+}
+/** "Requested vs planned" is hidden: the owner only, with the owner setting on (off by default). */
+export const showRequested = () => isEditor() && !!(state.data && state.data.settings && state.data.settings.show_requested === true);

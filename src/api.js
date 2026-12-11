@@ -178,6 +178,24 @@ async function resolveFrom(env, user, body, historyId) {
   return null;
 }
 
+/** Requested vs planned is hidden (owner, 11 Dec 2026): only the owner sees it, and only with the setting on. */
+export const showRequested = (settings, user) => !!(user.editor && settings && settings.show_requested === true);
+
+/**
+ * What a person may see of the schedule. Without "Show Requested vs planned" (the owner's, off by default): no
+ * requested dates or variances at all. Capacity (overbooked) warnings are for the Editor only.
+ */
+export function forViewer(d, user) {
+  if (!showRequested(d.settings, user)) {
+    d.tasks = d.tasks.map(({ requested_date, ...t }) => t);
+    const tasks = {};
+    for (const [id, { requested, variance, late, ...p }] of Object.entries(d.plan.tasks)) tasks[id] = p;
+    d.plan = { ...d.plan, tasks };
+  }
+  if (!user.editor) d.plan = { ...d.plan, warnings: d.plan.warnings.filter((w) => w.type !== 'overbooked') };
+  return d;
+}
+
 const out = (result, extra = {}) => ({ ok: true, revision: result.revision, history_id: result.history_id, moves: result.moves, ...extra });
 
 // ---------------------------------------------------------------- routes
@@ -196,7 +214,20 @@ export async function handleApi(request, env, path, user) {
     const { plan } = await currentPlan(env, data);
     const counts = (await env.DB.prepare(`SELECT target_type, target_id, COUNT(*) AS n, SUM(CASE WHEN resolved_at IS NULL THEN 1 ELSE 0 END) AS open
       FROM comments WHERE parent_id IS NULL AND removed_at IS NULL GROUP BY target_type, target_id`).all()).results;
-    return json({ ...data, plan, comment_counts: counts });
+    return json(forViewer({ ...data, plan, comment_counts: counts }, user));
+  }
+
+  // ---- the baseline: the plan everyone agreed to. "Behind" is only ever measured against it (owner, 11 Dec 2026).
+  if (path === 'baseline' && method === 'POST') {
+    requireEditor(user);
+    const data = await loadAll(env);
+    const { plan } = await currentPlan(env, data);
+    const finals = Object.fromEntries(Object.values(plan.tasks).filter((t) => t.final).map((t) => [t.id, t.final]));
+    const baseline = { at: nowIso(), by: user.email, revision: data.settings.revision, finals };
+    const res = await commit(env, user.email, [env.DB.prepare(`INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('baseline', ?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_by = excluded.updated_by, updated_at = excluded.updated_at`).bind(JSON.stringify(baseline), user.email, nowIso())],
+    { action: 'baseline.set', target_type: 'settings', target_id: 'baseline', summary: `Set the current plan as the baseline (${Object.keys(finals).length} final dates)` }, { plan: false });
+    return json({ ok: true, baseline, history_id: res.history_id });
   }
 
   // ---- tasks (Editor)
@@ -403,6 +434,7 @@ export async function handleApi(request, env, path, user) {
         .bind(k, JSON.stringify(v), user.email, nowIso()));
       changes.push({ field: label, from: s[k] ?? null, to: v });
     };
+    if ('show_requested' in body) put('show_requested', !!body.show_requested, 'Show Requested vs planned (owner only)');
     if ('guest_email_confirmation' in body) put('guest_email_confirmation', !!body.guest_email_confirmation, 'Guests confirm their email');
     if ('title' in body) put('title', str(body.title, 120) || 'Brand asset delivery schedule', 'Title');
     if ('holidays' in body) put('holidays', dates(body.holidays, 'Holidays'), 'Holidays');
@@ -452,25 +484,6 @@ export async function handleApi(request, env, path, user) {
     const res = await commit(env, user.email, [env.DB.prepare('UPDATE v2_phases SET phase = ?, owner = ?, start = ?, end = ?, high_end = ?, date = ?, reviews = ?, note = ? WHERE id = ?')
       .bind(v.phase, v.owner, v.start, v.end, v.high_end, v.date, v.reviews, v.note, old.id)], { action: 'v2.update', target_type: 'v2', target_id: old.id, summary: `Changed Website V2 “${v.phase}”`, changes }, { plan: false });
     return json(out(res, { resolved: await resolveFrom(env, user, body, res.history_id) }));
-  }
-  if ((path === 'open-items' && method === 'POST') || ((r = m(/^open-items\/([\w-]{1,64})$/)) && method === 'PATCH')) {
-    requireEditor(user);
-    const body = await readJson(request);
-    if (!r) {
-      const title = str(body.title, 160);
-      if (!title) throw bad('A title is required.');
-      const id = `open-${newId(8)}`;
-      const res = await commit(env, user.email, [env.DB.prepare('INSERT INTO open_items (id, title, body, sort) VALUES (?, ?, ?, 99)').bind(id, title, str(body.body, 1000))],
-        { action: 'open_item.create', target_type: 'open_item', target_id: id, summary: `Added open item “${title}”` }, { plan: false });
-      return json(out(res, { id }), 201);
-    }
-    const o = await env.DB.prepare('SELECT * FROM open_items WHERE id = ?').bind(r[1]).first();
-    if (!o) throw notFound();
-    const resolved = !!body.resolved;
-    const res = await commit(env, user.email, [env.DB.prepare('UPDATE open_items SET resolved_at = ?, resolved_by = ?, resolution = ?, title = ?, body = ? WHERE id = ?')
-      .bind(resolved ? nowIso() : null, resolved ? user.email : null, resolved ? str(body.resolution, 1000) || null : null, str(body.title, 160) || o.title, 'body' in body ? str(body.body, 1000) : o.body, o.id)],
-    { action: resolved ? 'open_item.resolve' : 'open_item.update', target_type: 'open_item', target_id: o.id, summary: `${resolved ? 'Resolved' : 'Updated'} open item “${o.title}”${resolved && body.resolution ? `: ${str(body.resolution, 200)}` : ''}` }, { plan: false });
-    return json(out(res));
   }
   if ((r = m(/^sections\/([\w-]{1,64})$/)) && method === 'PATCH') {
     requireEditor(user);
@@ -524,12 +537,13 @@ export async function handleApi(request, env, path, user) {
     const { plan } = await currentPlan(env, data);
     const people = new Map(data.people.map((p) => [p.id, p.name]));
     const q = (v) => { const s = v == null ? '' : String(v); return /[",\n]/.test(s) || /^[=+\-@]/.test(s) ? `"${s.replace(/^([=+\-@])/, "'$1").replace(/"/g, '""')}"` : s; };
-    const rows = [['Section', 'Item', 'Owner', 'Kind', 'Priority', 'Status', 'Round 1 delivered', 'Feedback 1', 'Round 2 delivered', 'Feedback 2', 'Final', 'High end', 'Requested', 'Variance (working days)', 'Note']];
+    const withRequested = showRequested(data.settings, user);
+    const rows = [['Section', 'Item', 'Owner', 'Kind', 'Priority', 'Status', 'Round 1 delivered', 'Feedback 1', 'Round 2 delivered', 'Feedback 2', 'Final', 'High end', ...(withRequested ? ['Requested', 'Variance (working days)'] : []), 'Note']];
     const sec = new Map(data.sections.map((s) => [s.key, s.title]));
     for (const t of data.tasks) {
       const p = plan.tasks[t.id] || {};
       rows.push([sec.get(t.section) || t.section, t.name, people.get(t.owner) || t.owner, t.kind, t.priority, p.status, p.rounds && p.rounds.round1.delivered,
-        (p.feedback || [])[0], p.rounds && p.rounds.round2.delivered, (p.feedback || [])[1], p.final, p.range_end, t.requested_date, p.variance, t.note]);
+        (p.feedback || [])[0], p.rounds && p.rounds.round2.delivered, (p.feedback || [])[1], p.final, p.range_end, ...(withRequested ? [t.requested_date, p.variance] : []), t.note]);
     }
     return new Response(rows.map((row) => row.map(q).join(',')).join('\r\n') + '\r\n', {
       headers: { 'content-type': 'text/csv; charset=utf-8', 'content-disposition': `attachment; filename="brand-schedule-${new Date().toISOString().slice(0, 10)}.csv"`, 'cache-control': 'no-store', 'x-content-type-options': 'nosniff' },

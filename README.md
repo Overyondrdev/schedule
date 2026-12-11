@@ -13,17 +13,28 @@ Platform rules: the [overyondrdev.com Handbook](https://github.com/Overyondrdev/
 
 | Page | What |
 | --- | --- |
-| **Timeline** (`/`) | The Gantt chart, drawn like the reference page: one lane per person (Tom, VP of Brand, Sr. Brand Designer), target windows, Website V1.5 and waiting on others. It has the same key, a key-dates row (today, milestones, office closed) and labels that stay visible while you scroll sideways. Zoom levels, jump to today, print, CSV. Warnings at the top: **overbooked** people (loud), assets that can't be scheduled, deliveries to confirm, and the open items to confirm. |
+| **Timeline** (`/`) | The Gantt chart: one lane per person (Tom, VP of Brand, Sr. Brand Designer), target windows, Website V1.5 and waiting on others. It has the HANDOFF key, a key-dates row (today, milestones, office closed) and labels that stay visible while you scroll sideways. Zoom levels, jump to today, print, CSV. Quiet notes only: deliveries to confirm (Editor) and assets that can't be scheduled. **Capacity** is a small "Over capacity" chip on the lane, for the Editor only; click it to see the weeks. |
 | **Detail panel** | Click any row: owner, effort, priority, dependencies (both ways), requested vs planned, the path (Round 1 → Feedback 1 → Round 2 → Feedback 2 → Final) with each round's delivered date and file or link, notes, comments and history. The Editor edits here, with a live **ripple** (which final dates move, and by how much) before saving. |
-| **Today** (`/today`) | Per person, for any date: what's due, which feedback comes back, what they're working on, what's waiting on others, and anything planned that hasn't been marked delivered. |
-| **Requested vs planned** (`/table`) | Variance in working days, late items highlighted. |
+| **Today** (`/today`, `?date=`) | Per person, for any date: what they work on in the **morning and afternoon** (the engine's half-day allocation), what's due or delivered that day, and which assets are **in feedback** (no designer time). Waiting on others is secondary. Weekends and office closures say so. |
+| **Requested vs planned** (`/table`) | **Hidden** (owner, 11 Dec 2026): only the owner sees it, and only with Settings → "Show Requested vs planned" on (off by default). Without it, nobody (owner included) receives requested dates or variances from the API. |
 | **Website V2** (`/v2`) | The separate 10-week plan, with two review days on each phase and the high-end range on Build. |
-| **Questions** (`/questions`) | The owner's inbox: every unresolved comment (with **Adjust this item**), the open items to confirm (flags), and personal notifications (mentions, replies, proposals, new guest devices). |
+| **Questions** (`/questions`) | The owner's inbox: every unresolved comment (with **Adjust this item**) and personal notifications (mentions, replies, proposals, new guest devices). No pre-filled "open items" (owner: "this is day 1 and everything is up for debate"). |
 | **History** (`/history`) | Every change: who, what, when, and the dates it moved. Access changes (members, guest sign-ins, devices) are for the Editor only. |
-| **Members**, **Settings** | Editor only: who has access and their role, guest devices; the calendar (holidays, flagged days), people and lanes, key dates, new items and open items, seed import, CSV. |
+| **Members**, **Settings** | Editor only: who has access and their role, guest devices; the calendar (holidays, flagged days), people and lanes, key dates, new items, the baseline, "Show Requested vs planned", seed import, CSV. |
 
 **What-if**: on the timeline, *What-if* lets anyone try edits and reorders on a copy (the engine runs in the
 browser). The timeline marks what would move and by how much, and nothing is saved.
+
+## Look, baseline and "late"
+
+- **Look** (owner, 11 Dec 2026: "too much green"): the platform's portal look. Paper background, white cards, neutral
+  ink text and grey section headers; Dark Green only as the accent (active tab, primary buttons, headings). The bars
+  keep the HANDOFF key's meaning in softer fills, each with a darker outline (at least 3:1 against the page): Round 1
+  moss, Round 2 light sage, Final Lichen outlined in Dark Green, feedback days white outlined in Moss, done in Stone,
+  onboarding hatched. Light and dark mode.
+- **Nothing is "late" by default.** The plan the team agreed is the **baseline** (Timeline or Settings → *Set as
+  baseline*, Editor only; set on 11 Dec 2026 to that day's plan). A row shows a quiet "N working days behind
+  baseline" chip only when its planned final moves past the baseline's. Requested dates never show as late.
 
 ## Roles
 
@@ -76,8 +87,8 @@ A port of the handoff's `reference_scheduler.py`, the same module in the Worker 
   plan from that point. Late feedback moves that asset by the same amount. Proposals don't count until confirmed.
 - High-end estimates are drawn as a striped "may run this long" range.
 - **Capacity**: per person and working week, planned work against working days × capacity (from their start date).
-  Back-to-back overbooked weeks become one window. With the seed: the VP of Brand is overbooked Dec 14 – Jan 15
-  (30.5 days of work for 18 working days).
+  Back-to-back overbooked weeks become one window. With the seed: the VP of Brand is over capacity Dec 14 – Jan 15
+  (30.5 days of work for 18 working days). Only the Editor receives it.
 - Where the reference hard-codes things, the data now says them: each lane plans from its person's `plan_from` (the
   Monday after the seed's as-of date) or after their onboarding. Lanes are planned in dependency order. Changing the
   Sr. Brand Designer's start moves their onboarding and every earliest start in their lane by the same number of
@@ -94,10 +105,10 @@ fill its feedback days.
 D1 `yondr-schedule`. The schema is applied by the Worker (`src/schema.js`, `SCHEMA_VERSION` gate), additive only.
 Nothing is hard-deleted: tasks are archived, comments removed (text hidden), members removed, devices revoked.
 Files are never deleted. Tables: settings, members, people, sections, tasks, deps, actuals, files, milestones,
-v2_phases, open_items, plan_cache, history, comments, inbox, signin_links, guest_sessions, signin_requests, imports.
+v2_phases, open_items (no longer shown or imported), plan_cache, history, comments, inbox, signin_links, guest_sessions, signin_requests, imports.
 
 **Seed import** (Settings → Import a seed, or `POST /api/import`, Editor only): the handoff's `schedule-seed.json`,
-optionally wrapped as `{ "seed": …, "extras": { "open_items": [...], "done_segments": {...}, "sections": {...},
+optionally wrapped as `{ "seed": …, "extras": { "done_segments": {...}, "sections": {...},
 "section_order": [...] } }`. It is idempotent: the same file twice is a no-op, and rows that already exist are never
 overwritten. Without a session (first setup), `node scripts/import-seed.mjs <seed.json> [--extras extras.json]` runs the
 same import with `wrangler d1 execute --remote` (`--env staging`, `--local`, `--dry-run`); production was seeded this
@@ -111,8 +122,8 @@ reference scheduler gives the same finals on it.
 `resolve_comment`), `POST tasks/<id>/archive|restore` · `PUT lanes/<person>/order` · `PATCH people/<id>` ·
 `POST tasks/<id>/actuals` (delivered / feedback_received / feedback_late / attachment) ·
 `POST actuals/<id>/confirm|decline|withdraw` · `POST tasks/<id>/files?name=` (raw body, ≤ 50 MB), `GET /files/<id>` ·
-`PATCH settings` · `POST milestones`, `PATCH milestones/<id>` · `PATCH v2/<id>` · `POST open-items`,
-`PATCH open-items/<id>` · `PATCH sections/<key>` · `GET history` · `POST import` · `GET export.csv` ·
+`PATCH settings` (incl. `show_requested`, `guest_email_confirmation`) · `POST baseline` · `POST milestones`,
+`PATCH milestones/<id>` · `PATCH v2/<id>` · `PATCH sections/<key>` · `GET history` · `POST import` · `GET export.csv` ·
 `GET|POST comments`, `PATCH comments/<id>`, `POST comments/<id>/resolve|reopen|remove` · `GET questions` ·
 `GET inbox`, `POST inbox/read` · `GET|POST members`, `PATCH members/<email>`, `POST members/<email>/remove|restore`,
 `POST devices/<id>/revoke` · `GET ops/health` (Yondr Ops, `X-Ops-Token`, `{ ok, db_ms }` only).

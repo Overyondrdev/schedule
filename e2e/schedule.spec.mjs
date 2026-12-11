@@ -16,12 +16,45 @@ test('the seed loads and the engine reproduces every expected final date', async
   await expect(page.locator('.gr[data-task="gl"] .due')).toHaveText('Final Mar 4 – Mar 9');
 });
 
-test('the VP of Brand lane shows the overbooked warning', async ({ browser }) => {
+test('capacity is quiet: a small chip on the VP of Brand lane for the Editor only; nothing loud, nothing late', async ({ browser }) => {
+  const owner = await pageAs(browser, P.owner);
+  await owner.goto('/');
+  await settle(owner);
+  await expect(owner.getByRole('alert')).toHaveCount(0);
+  const chip = owner.locator('.ph .chip.cap');
+  await expect(chip).toHaveText('Over capacity Dec 14–Jan 15');
+  await chip.click();
+  await expect(owner.locator('dialog.dlg')).toContainText('30.5 days of work planned for 18 working days');
+  await owner.keyboard.press('Escape');
+  await expect(owner.getByText(/behind baseline|working days? late|later than requested/i)).toHaveCount(0);
+  await expect(owner.locator('.flag, .alert')).toHaveCount(0);
+  const staff = await pageAs(browser, P.staff);
+  await staff.goto('/');
+  await settle(staff);
+  await expect(staff.locator('.chip.cap')).toHaveCount(0);
+  await expect(staff.getByText(/over capacity|overbooked/i)).toHaveCount(0);
+  // Requested vs planned is hidden from the menu, and its page goes to the timeline.
+  await expect(staff.getByRole('link', { name: 'Requested vs planned' })).toBeHidden();
+  await staff.goto('/table');
+  await settle(staff);
+  await expect(staff.locator('#page-title')).toHaveText('Timeline');
+});
+
+test('Today shows each person’s morning and afternoon from the engine, feedback days and closed days', async ({ browser }) => {
   const page = await pageAs(browser, P.staff);
-  await page.goto('/');
+  await page.goto('/today?date=2027-01-06');
   await settle(page);
-  await expect(page.getByRole('alert').filter({ hasText: 'is overbooked Dec 14' })).toBeVisible();
-  await expect(page.locator('.ph .flag.over')).toContainText('Overbooked Dec 14');
+  const tess = page.locator('.today-card', { hasText: 'Tess Tomlin' });
+  await expect(tess.locator('.halves')).toContainText('Morning');
+  await expect(tess.locator('.halves div', { hasText: 'Morning' })).toContainText('Colour palette, Round 1');
+  await expect(tess.locator('.halves div', { hasText: 'Afternoon' })).toContainText('Social Share Template, Round 1');
+  await expect(tess).toContainText('In feedback (no designer time)');
+  await expect(page.locator('.today-card', { hasText: 'Sam Rivers' })).toContainText('Not started yet');
+  await page.goto('/today?date=2026-12-25');
+  await settle(page);
+  await expect(page.locator('.today-card').first()).toContainText('Office closed');
+  await page.getByRole('button', { name: 'Next working day' }).click();
+  await expect(page.locator('#page-title')).toHaveText('Monday, January 4');
 });
 
 test('marking a round delivered late shifts the asset and its dependants, and it shows in History', async ({ browser }) => {
@@ -79,6 +112,7 @@ test('a question with an @mention; the owner adjusts the item from the thread an
   await owner.goto('/questions');
   await settle(owner);
   await expect(owner.locator('.q-card')).toContainText('Could round 2 be shorter?');
+  await expect(owner.locator('.flag-card')).toHaveCount(0);
   await expect(owner.locator('.inbox .unread', { hasText: 'mentioned you' })).toHaveCount(1);
   await owner.getByRole('button', { name: 'Adjust this item' }).click();
   const od = owner.locator('dialog.drawer');
@@ -107,8 +141,8 @@ test('a designer proposes "delivered" on their own lane; the owner confirms with
   const owner = await pageAs(browser, P.owner);
   await owner.goto('/');
   await settle(owner);
-  await expect(owner.locator('.alert.info')).toContainText('1 delivery to confirm');
-  await owner.locator('.alert.info [data-open="inf"]').click();
+  await expect(owner.locator('.note-line').first()).toContainText('1 delivery to confirm');
+  await owner.locator('.note-line [data-open="inf"]').click();
   await owner.locator('dialog.drawer').getByRole('button', { name: 'Confirm' }).click();
   await expect(owner.locator('.toast').last()).toContainText('Saved and recalculated');
 });
