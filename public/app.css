@@ -438,3 +438,5 @@ button.chip.quiet:hover { border-color: var(--sub); color: var(--ink); }
 .today-card .h3 { margin-top: 16px; }
 .st-toggle { margin-top: 16px; }
 .card { border-color: var(--hair); }
+/* Headings focused by script (page and panel titles, for screen readers) show no ring; keyboard focus still does. */
+h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
