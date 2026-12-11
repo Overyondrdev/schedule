@@ -145,11 +145,68 @@ ${isEditor() ? ob.map((o) => html`<button type="button" class="chip quiet cap" d
 ${queue && isEditor() ? html`<button type="button" class="btn sm" data-reorder="${s.key}">Reorder queue</button>` : ''}</div><div class="gt"></div></div>`;
     for (const t of list) rows += taskRow(t, plan, before, slots);
   }
-  return html`<div class="gantt" data-minw="${labelW + weeks * 5 * px}px">
-<div class="gr ghead"><div class="gl">Asset</div><div class="gt">${raw(head)}</div></div>
-<div class="gr evrow lines${kd.lines}"><div class="gl">Key dates</div><div class="gt">${raw(kd.pills)}</div></div>
-${raw(rows)}
-<div class="ov" aria-hidden="true">${raw(kd.over)}</div></div>`;
+  const ov = `<div class="ov" aria-hidden="true">${kd.over}</div>`;
+  return frame({
+    label: 'Timeline, scrolls sideways', minw: `${labelW + weeks * 5 * px}px`,
+    head: `<div class="gr ghead"><div class="gl">Asset</div><div class="gt">${head}</div></div>
+<div class="gr evrow lines${kd.lines}"><div class="gl">Key dates</div><div class="gt">${kd.pills}</div></div>${ov}`,
+    body: `${rows}${ov}`,
+  });
+}
+
+/**
+ * A timeline in its frame: the dates header (scale row, and key dates on the Timeline) sits apart from the rows so it
+ * can stick under the app header while the page scrolls down (owner, 11 Dec 2026). Both parts have the same width and
+ * the header follows the rows' sideways scroll (linkFrames), so the dates stay over their columns.
+ */
+function frame({ label, minw, head, body }) {
+  return html`<div class="gframe"><div class="ghwrap" data-layout-ignore><div class="gantt gh" data-minw="${minw}">${raw(head)}</div></div>
+<div class="gscroll" tabindex="0" role="region" aria-label="${label}"><div class="gantt" data-minw="${minw}">${raw(body)}</div></div></div>`;
+}
+
+/**
+ * Keeps each frame's sticky header in step with its rows: sideways scroll both ways (the header scrolls too when a key
+ * date gets keyboard focus), the "stuck" look, and the app header's height (--stick-top) and the dates header's
+ * height (--ghead-h, for scroll-padding so focused rows never hide under it). Safe to call after every render.
+ */
+export function linkFrames(root = document) {
+  installGlobals();
+  for (const f of root.querySelectorAll('.gframe')) {
+    if (f.dataset.linked) continue;
+    f.dataset.linked = '1';
+    const hw = f.querySelector('.ghwrap');
+    const sc = f.querySelector('.gscroll');
+    const follow = (from, to) => () => { if (Math.abs(to.scrollLeft - from.scrollLeft) > 0.5) to.scrollLeft = from.scrollLeft; };
+    sc.addEventListener('scroll', follow(sc, hw), { passive: true });
+    hw.addEventListener('scroll', follow(hw, sc), { passive: true });
+    frameObserver.observe(hw);
+  }
+  stuck();
+}
+
+let frameObserver = null;
+let installed = false;
+function installGlobals() {
+  if (installed) return;
+  installed = true;
+  const rootStyle = document.documentElement.style;
+  const top = document.querySelector('.top');
+  const measureTop = () => rootStyle.setProperty('--stick-top', `${top ? top.offsetHeight : 0}px`);
+  frameObserver = new ResizeObserver((entries) => {
+    for (const e of entries) {
+      if (!e.target.classList.contains('ghwrap')) continue;
+      if (e.target.isConnected) rootStyle.setProperty('--ghead-h', `${e.target.offsetHeight}px`); else frameObserver.unobserve(e.target);
+    }
+    measureTop();
+  });
+  if (top) frameObserver.observe(top);
+  measureTop();
+  window.addEventListener('scroll', stuck, { passive: true });
+  window.addEventListener('resize', stuck, { passive: true });
+}
+function stuck() {
+  const t = parseFloat(getComputedStyle(document.documentElement).getPropertyValue('--stick-top')) || 0;
+  for (const f of document.querySelectorAll('.gframe')) f.classList.toggle('stuck', f.getBoundingClientRect().top < t - 0.5);
 }
 
 /** The legend (the same key as the reference page). */
@@ -207,5 +264,5 @@ export function v2Markup() {
 ${cc.open ? html`<span class="gl-badges"><span class="badge">${cc.open}</span></span>` : ''}</div><div class="gt" data-open-v2="${p.id}">${raw(s)}</div></div>`;
   }
   const labelW = window.matchMedia('(max-width: 640px)').matches ? 150 : 280;
-  return html`<div class="gantt g2" data-minw="${labelW + slots * 22}px"><div class="gr ghead"><div class="gl">Phase</div><div class="gt">${raw(head)}</div></div>${raw(rows)}</div>`;
+  return frame({ label: 'Website V2 timeline, scrolls sideways', minw: `${labelW + slots * 22}px`, head: `<div class="gr ghead"><div class="gl">Phase</div><div class="gt">${head}</div></div>`, body: rows });
 }

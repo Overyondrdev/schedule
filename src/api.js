@@ -485,6 +485,21 @@ export async function handleApi(request, env, path, user) {
       .bind(v.phase, v.owner, v.start, v.end, v.high_end, v.date, v.reviews, v.note, old.id)], { action: 'v2.update', target_type: 'v2', target_id: old.id, summary: `Changed Website V2 “${v.phase}”`, changes }, { plan: false });
     return json(out(res, { resolved: await resolveFrom(env, user, body, res.history_id) }));
   }
+  // The order of the timeline's groups (owner, 11 Dec 2026: Website V1.5 before the target windows). Every key once.
+  if (path === 'sections/order' && method === 'PUT') {
+    requireEditor(user);
+    const body = await readJson(request);
+    const data = await loadAll(env);
+    const order = Array.isArray(body.order) ? body.order.map(String) : [];
+    const keys = data.sections.map((x) => x.key);
+    if (order.length !== keys.length || new Set(order).size !== order.length || !order.every((k) => keys.includes(k))) throw bad('List every section once.');
+    const title = new Map(data.sections.map((x) => [x.key, x.title]));
+    const changes = order.map((k, i) => ({ field: title.get(k), from: keys.indexOf(k) + 1, to: i + 1 })).filter((c) => c.from !== c.to);
+    if (!changes.length && data.sections.every((x, i) => x.sort === i)) return json({ ok: true, unchanged: true, moves: [] });
+    const res = await commit(env, user.email, order.map((k, i) => env.DB.prepare('UPDATE sections SET sort = ? WHERE key = ?').bind(i, k)),
+      { action: 'section.reorder', target_type: 'section', target_id: 'order', summary: `Reordered the timeline groups: ${order.map((k) => title.get(k)).join(' → ')}`, changes }, { plan: false });
+    return json(out(res));
+  }
   if ((r = m(/^sections\/([\w-]{1,64})$/)) && method === 'PATCH') {
     requireEditor(user);
     const body = await readJson(request);
@@ -540,7 +555,10 @@ export async function handleApi(request, env, path, user) {
     const withRequested = showRequested(data.settings, user);
     const rows = [['Section', 'Item', 'Owner', 'Kind', 'Priority', 'Status', 'Round 1 delivered', 'Feedback 1', 'Round 2 delivered', 'Feedback 2', 'Final', 'High end', ...(withRequested ? ['Requested', 'Variance (working days)'] : []), 'Note']];
     const sec = new Map(data.sections.map((s) => [s.key, s.title]));
-    for (const t of data.tasks) {
+    // Grouped in the timeline's order (sections by sort, then the tasks' own order).
+    const rank = new Map(data.sections.map((x, i) => [x.key, i]));
+    const ordered = data.tasks.map((t, i) => [t, i]).sort((a, b) => ((rank.get(a[0].section) ?? 1e6) - (rank.get(b[0].section) ?? 1e6)) || a[1] - b[1]).map(([t]) => t);
+    for (const t of ordered) {
       const p = plan.tasks[t.id] || {};
       rows.push([sec.get(t.section) || t.section, t.name, people.get(t.owner) || t.owner, t.kind, t.priority, p.status, p.rounds && p.rounds.round1.delivered,
         (p.feedback || [])[0], p.rounds && p.rounds.round2.delivered, (p.feedback || [])[1], p.final, p.range_end, ...(withRequested ? [t.requested_date, p.variance] : []), t.note]);

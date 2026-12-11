@@ -8,7 +8,7 @@ import { nowIso } from './util.js';
 
 export const SAMPLE_EXTRAS = {
   done_segments: { fly: [['2026-12-01', 0, 4], ['2026-12-08', 0, 4]], deck: [['2026-12-07', 0, 5]] },
-  section_order: ['tess', 'vp', 'windows', 'website', 'sr_designer', 'external'],
+  section_order: ['tess', 'vp', 'website', 'windows', 'sr_designer', 'external'], // Website V1.5 before the target windows (owner, 11 Dec 2026)
 };
 
 export async function loadSample(env) {
