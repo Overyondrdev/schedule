@@ -15,7 +15,10 @@
   ],
   "r2_buckets": [
     // Private bucket for files attached to rounds. Never public. Created 10 Dec 2026.
-    { "binding": "FILES", "bucket_name": "yondr-schedule" }
+    { "binding": "FILES", "bucket_name": "yondr-schedule" },
+    // The licensed brand fonts (Exposure, Milling; 205TF), shared by every signed-in tool and read only here
+    // (src/yondr-fonts.js serves /fonts/* after the access check). Never in the repository (public); handbook 13 "Brand type".
+    { "binding": "YONDR_FONTS", "bucket_name": "yondr-v1-licensed-fonts" }
   ],
   "vars": {
     // Yondr Google sign-in (auth.overyondrdev.com): public key of the shared session cookie. Safe to commit.
@@ -49,7 +52,9 @@
         { "binding": "DB", "database_name": "yondr-schedule-staging", "database_id": "db3e59cc-5436-4d4d-8142-8471ca87b544" }
       ],
       "r2_buckets": [
-        { "binding": "FILES", "bucket_name": "yondr-schedule-staging" }
+        { "binding": "FILES", "bucket_name": "yondr-schedule-staging" },
+        // The same read-only brand fonts as production (no data in it; scripts/staging-rules.mjs allows only this one).
+        { "binding": "YONDR_FONTS", "bucket_name": "yondr-v1-licensed-fonts" }
       ],
       "vars": {
         "STAGING": "1",

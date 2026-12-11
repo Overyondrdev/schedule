@@ -6,7 +6,8 @@
 //   /signin                the sign-in page (./guest.js): Yondr staff → Google; guests enter their email address
 //   /signin/<token>        an emailed one-time link (only with the optional email-confirmation setting)
 //   POST /signout, /signed-out   end a guest device's sign-in (staff sign out at auth.overyondrdev.com)
-//   /robots.txt, /brand/*, /pages.css   public static files (fonts, logos, the small pages' styles; no data)
+//   /robots.txt, /brand/*, /pages.css   public static files (open-licence fonts, logos, the small pages' styles; no data)
+//   /fonts/*               the licensed brand fonts (Exposure, Milling) from R2, people with access only (./yondr-fonts.js)
 //   /__staging/*           the staging twin's tools (./staging.js); a plain 404 in production
 // Static files are bundled into the script (src/static.generated.js, from public/), so sign-in is checked first.
 import { handleApi } from './api.js';
@@ -22,9 +23,10 @@ import { isStaging, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
 import { record } from './store.js';
 import { retry } from './util.js';
+import { serveFont } from './yondr-fonts.js';
 
 const PUBLIC_FILE = /^\/(robots\.txt|pages\.css|brand\/[\w./-]+)$/;
-const APP_FILE = /^\/(app\.(js|css)|js\/[a-z-]+\.js|manifest\.webmanifest|icon\.svg)$/;
+const APP_FILE = /^\/(app\.(js|css)|yondr-type\.css|js\/[a-z-]+\.js|manifest\.webmanifest|icon\.svg)$/;
 // auth.overyondrdev.com: the shared people picker (Members → add someone). Nothing else from another host.
 const PEOPLE = 'https://auth.overyondrdev.com';
 const CSP = `default-src 'none'; script-src 'self' ${PEOPLE}; style-src 'self'; img-src 'self' data:; font-src 'self'; ` +
@@ -130,6 +132,9 @@ async function handle(request, env, ctx, out) {
           throw e;
         }
       }
+      // The brand fonts: only here, after the access check (members and guests); never on the signed-out pages
+      // (/signin, /signed-out, no access), never a download (handbook 13 "Brand type").
+      if (path.startsWith('/fonts/')) return (await serveFont(request, env, { signedIn: !!user })) || notFound();
       if (APP_FILE.test(path)) return serveStatic(request, path);
       if (path === '/index.html' || APP_ROUTE.test(path)) {
         const page = serveStatic(request, '/index.html');

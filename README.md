@@ -32,6 +32,17 @@ browser). The timeline marks what would move and by how much, and nothing is sav
   keep the HANDOFF key's meaning in softer fills, each with a darker outline (at least 3:1 against the page): Round 1
   moss, Round 2 light sage, Final Lichen outlined in Dark Green, feedback days white outlined in Moss, done in Stone,
   onboarding hatched. Light and dark mode.
+- **Brand type** (owner, 11 Dec 2026; handbook 13 "Brand type"): Exposure and Milling from 205TF. Page titles Exposure
+  [-20], section, card, panel and dialog titles Milling Triplex 1.5mm, eyebrows and the header's tool label Exposure
+  [-50] uppercase, buttons Exposure [-50], text Milling Triplex 1mm; the timeline's small labels (bar dates, key dates,
+  lane heads) are Milling at 600-700, i.e. Triplex 1.5mm, so they stay legible at 11-12 px. `public/yondr-type.css` and
+  `src/yondr-fonts.js` are unchanged copies of overyondr-website-v1 `scripts/shared/` (CI compares them). The font files
+  are never in this repository (`npm run check` fails on any 205TF file): the Worker serves `/fonts/*` from the private
+  R2 bucket `yondr-v1-licensed-fonts` (binding `YONDR_FONTS`, production and staging, read only), same-origin, only
+  **after the access check** (members and signed-in guests). The signed-out pages (`/signin`, signed out, no access;
+  `public/pages.css`) keep Fraunces and Inter Tight (open licence, `/brand/fonts/`). Locally, put the woff2 files into
+  the local bucket (`npx wrangler r2 object put yondr-v1-licensed-fonts/fonts/<name> --local --env staging --file …`),
+  or you see the metric-matched fallbacks.
 - **Nothing is "late" by default.** The plan the team agreed is the **baseline** (Timeline or Settings → *Set as
   baseline*, Editor only; set on 11 Dec 2026 to that day's plan). A row shows a quiet "N working days behind
   baseline" chip only when its planned final moves past the baseline's. Requested dates never show as late.

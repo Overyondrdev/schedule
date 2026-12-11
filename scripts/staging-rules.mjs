@@ -1,6 +1,8 @@
 // The staging guard rails as pure functions (no Node imports), shared by scripts/check-staging.mjs and the tests.
 // `cfg` is the RAW wrangler.jsonc, parsed (production at the top level, the twin under env.staging).
 export const STAGING_ONLY = ['STAGING', 'STAGING_TEST_JWK', 'STAGING_TEST_PRIVATE_JWK'];
+// The licensed brand fonts (read only, shared by every signed-in tool; src/yondr-fonts.js).
+export const SHARED_FONTS = { binding: 'YONDR_FONTS', bucket_name: 'yondr-v1-licensed-fonts' };
 
 /** Problems with a parsed wrangler config: string[] (empty = fine). */
 export function stagingProblems(cfg) {
@@ -30,9 +32,14 @@ export function stagingProblems(cfg) {
   const dbs = (c) => (c.d1_databases || []).flatMap((d) => [d.database_name, d.database_id]);
   if (!(st.d1_databases || []).length) p.push('env.staging needs its own database');
   for (const d of dbs(st)) if (dbs(cfg).includes(d)) p.push(`env.staging must not use the production database ${d}`);
-  const buckets = (c) => (c.r2_buckets || []).map((b) => b.bucket_name);
-  if (!(st.r2_buckets || []).length) p.push('env.staging needs its own bucket');
+  // The brand fonts bucket is the one bucket both may bind: fonts only, read only, as YONDR_FONTS (handbook 13 "Brand type").
+  const shared = (b) => b.binding === SHARED_FONTS.binding && b.bucket_name === SHARED_FONTS.bucket_name;
+  const buckets = (c) => (c.r2_buckets || []).filter((b) => !shared(b)).map((b) => b.bucket_name);
+  if (!buckets(st).length) p.push('env.staging needs its own bucket');
   for (const b of buckets(st)) if (buckets(cfg).includes(b)) p.push(`env.staging must not use the production bucket ${b}`);
+  for (const b of [...(cfg.r2_buckets || []), ...(st.r2_buckets || [])]) {
+    if (b.bucket_name === SHARED_FONTS.bucket_name && !shared(b)) p.push(`${SHARED_FONTS.bucket_name} may only be bound as ${SHARED_FONTS.binding}`);
+  }
   if (st.triggers && (st.triggers.crons || []).length) p.push('env.staging must have no cron triggers');
   return p;
 }
