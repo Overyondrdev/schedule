@@ -248,3 +248,28 @@ test('Ops health: token only, no personal data', async () => {
   assert.equal(ok.status, 200);
   assert.deepEqual(Object.keys(ok.data).sort(), ['db_ms', 'ok']);
 });
+
+test('timeline groups: Website V1.5 comes before the target windows; the Editor reorders with a History entry; CSV follows', async () => {
+  const env = await seeded();
+  const s = (await call(env, '/api/schedule', { as: OWNER })).data;
+  const keys = s.sections.map((x) => x.key);
+  assert.ok(keys.includes('website') && keys.includes('windows'));
+  assert.ok(keys.indexOf('website') < keys.indexOf('windows'), `website before windows: ${keys.join(', ')}`);
+  // CSV rows are grouped in the same order.
+  const csv = (await call(env, '/api/export.csv', { as: OWNER })).text.split('\r\n').slice(1).filter(Boolean).map((l) => l.split(',')[0].replace(/^"|"$/g, ''));
+  const firstRow = (title) => csv.indexOf(title);
+  const title = (k) => s.sections.find((x) => x.key === k).title;
+  assert.ok(firstRow(title('website')) >= 0 && firstRow(title('website')) < firstRow(title('windows')));
+  // Reordering: Editor only, every key once, recorded in History.
+  const swapped = [...keys];
+  [swapped[keys.indexOf('website')], swapped[keys.indexOf('windows')]] = ['windows', 'website'];
+  assert.equal((await call(env, '/api/sections/order', { method: 'PUT', as: VIEWER, body: { order: swapped } })).status, 403);
+  assert.equal((await call(env, '/api/sections/order', { method: 'PUT', as: OWNER, body: { order: swapped.slice(1) } })).status, 400);
+  assert.equal((await call(env, '/api/sections/order', { method: 'PUT', as: OWNER, body: { order: swapped } })).status, 200);
+  assert.deepEqual((await call(env, '/api/schedule', { as: OWNER })).data.sections.map((x) => x.key), swapped);
+  const h = (await call(env, '/api/history', { as: OWNER })).data;
+  const entry = (h.items || h.history || h).find((x) => x.action === 'section.reorder');
+  assert.ok(entry, 'history entry');
+  assert.equal(entry.changes.length, 2);
+  assert.equal((await call(env, '/api/sections/order', { method: 'PUT', as: OWNER, body: { order: keys } })).status, 200);
+});

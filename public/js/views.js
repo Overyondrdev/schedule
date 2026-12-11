@@ -6,7 +6,7 @@ import {
 } from './core.js';
 import { historyItem, openTask, openV2 } from './detail.js';
 import { movedText, preview, rippleMarkup } from './ripple.js';
-import { legend, v2Markup } from './timeline.js';
+import { legend, linkFrames, v2Markup } from './timeline.js';
 
 const pageHead = (eyebrow, title, intro) => html`<header class="page-head"><p class="eb">${eyebrow}</p><h1 id="page-title" tabindex="-1">${title}</h1>${intro ? html`<p class="lede">${intro}</p>` : ''}</header>`;
 
@@ -31,7 +31,9 @@ export function todayView(main, date = state.today) {
   };
   const lanes = data.people.map((p) => ({ id: p.id, name: p.name, role: p.role_label, start: p.start, estimate: p.start_is_estimate }));
   const card = (lane) => {
-    const mine = data.tasks.filter((t) => t.owner === lane.id);
+    // In the timeline's group order (sections by sort), then each task's own order.
+    const rank = new Map(data.sections.map((x, i) => [x.key, i]));
+    const mine = data.tasks.map((t, i) => [t, i]).filter(([t]) => t.owner === lane.id).sort((a, b) => ((rank.get(a[0].section) ?? 1e6) - (rank.get(b[0].section) ?? 1e6)) || a[1] - b[1]).map(([t]) => t);
     const halves = [[], []];
     const due = []; const delivered = []; const feedback = []; const waiting = [];
     for (const t of mine) {
@@ -105,7 +107,8 @@ export function v2View(main) {
   const first = state.data.v2.find((p) => p.start);
   render(main, html`${pageHead('Website V2 · proposed', launch ? `A full redesign, live ${fmtDay(launch.date)}` : 'Website V2', first && launch ? `From the brief on ${fmtDay(first.start)} to launch on ${fmtDay(launch.date)}. Every phase ends with two one-day review rounds.` : '')}
 <ul class="other v2-key" aria-label="Key"><li><i class="sw s-vp"></i>VP of Brand</li><li><i class="sw s-r1"></i>Partner work</li><li><i class="sw s-r2"></i>In-house content</li><li><i class="sw s-ext"></i>Waiting on partners</li><li><i class="sw s-fb"></i>Review day, 1 day each</li><li><i class="sw s-rng"></i>May run this long</li></ul>
-<div class="gscroll" tabindex="0" role="region" aria-label="Website V2 timeline, scrolls sideways">${v2Markup()}</div>`);
+${v2Markup()}`);
+  linkFrames(main);
   main.onclick = (e) => { const b = e.target.closest('[data-open-v2]'); if (b) openV2(b.dataset.openV2); };
 }
 
@@ -254,6 +257,8 @@ ${state.data.people.map((p) => html`<form class="person-form grid3" data-person=
 <div class="end-self"><label class="check"><input type="checkbox" name="start_is_estimate" ${p.start_is_estimate ? 'checked' : ''}> Start is an estimate</label></div>
 <p class="full muted small">${p.start ? 'Changing the start moves their onboarding and every earliest start in their lane by the same number of working days.' : 'Their queue is planned from “Plans from”.'}</p>
 <div class="full ripple-box" aria-live="polite"></div><div class="full row end"><button type="submit" class="btn">Save ${p.name}</button></div></form>`)}</section>
+<section class="card" aria-labelledby="st-groups"><h2 class="h2" id="st-groups">Timeline groups</h2><p class="muted small">The order of the groups on the Timeline, Today, CSV and print.</p>
+<ol class="plain group-order">${state.data.sections.map((x, i, all) => html`<li data-section="${x.key}"><span>${x.title}</span> <button type="button" class="btn sm" data-sec-move="${x.key}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${x.title} up">${icon('up', 16)}</button> <button type="button" class="btn sm" data-sec-move="${x.key}" data-dir="1" ${i === all.length - 1 ? 'disabled' : ''} aria-label="Move ${x.title} down">${icon('down', 16)}</button></li>`)}</ol></section>
 <section class="card" aria-labelledby="st-kd"><h2 class="h2" id="st-kd">Key dates</h2>
 <ul class="plain">${state.data.milestones.map((m) => html`<li>${fmtDay(m.date)}${m.end ? `–${fmt(m.end)}` : ''} · <b>${m.name}</b>${m.soft ? ' (estimate)' : ''} <button type="button" class="link sm" data-ms-del="${m.id}">Remove</button></li>`)}</ul>
 <form id="st-ms" class="grid3" novalidate><div><label class="lbl" for="ms-n">Name</label><input class="input" id="ms-n" name="name" required></div><div><label class="lbl" for="ms-d">Date</label><input class="input" type="date" id="ms-d" name="date" required></div>
@@ -342,6 +347,15 @@ ${state.data.people.map((p) => html`<form class="person-form grid3" data-person=
     if (e.target.closest('[data-set-baseline]')) {
       if (!(await confirmDialog({ title: 'Set as baseline?', text: 'Today’s plan becomes the agreed plan. From now on, a final date that moves later shows as “behind baseline”.', ok: 'Set as baseline' }))) return;
       try { await api('baseline', { method: 'POST', body: {} }); toast('Baseline set.'); await loadSchedule(); settingsView(main); } catch (err) { fail(err); }
+      return;
+    }
+    const mv = e.target.closest('[data-sec-move]');
+    if (mv) {
+      const order = state.data.sections.map((x) => x.key);
+      const i = order.indexOf(mv.dataset.secMove); const j = i + Number(mv.dataset.dir);
+      if (i < 0 || j < 0 || j >= order.length) return;
+      [order[i], order[j]] = [order[j], order[i]];
+      try { await api('sections/order', { method: 'PUT', body: { order } }); toast('Group order saved.'); await loadSchedule(); settingsView(main); $(`[data-section="${order[j]}"] [data-dir="${mv.dataset.dir}"]`, main)?.focus(); } catch (err) { fail(err); }
       return;
     }
     const b = e.target.closest('[data-ms-del]');

@@ -110,6 +110,11 @@ export function seedToRecords(seed, extras = {}) {
     for (const t of tasks) if (t.owner === p.id && t.section !== p.id && t.section !== 'external') add(t.section);
   }
   for (const t of tasks) add(t.section);
+  // Website V1.5 comes before the VP of Brand's target windows (owner, 11 Dec 2026).
+  if (keys.includes('website') && keys.includes('windows') && keys.indexOf('website') > keys.indexOf('windows')) {
+    keys.splice(keys.indexOf('website'), 1);
+    keys.splice(keys.indexOf('windows'), 0, 'website');
+  }
   if (Array.isArray(extras.section_order)) keys.sort((a, b) => (extras.section_order.indexOf(a) + 1 || 99) - (extras.section_order.indexOf(b) + 1 || 99));
   const defaultTitle = (k) => {
     const p = people.find((x) => x.id === k);

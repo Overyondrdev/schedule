@@ -6,7 +6,7 @@
 import { computePlan } from './js/engine.js';
 import { $, $$, api, changed, confirmDialog, dialog, fail, fmt, fmtDay, html, icon, isEditor, loadSchedule, nameOf, onChange, personName, raw, render, scenarioModel, showRequested, shownPlan, state, taskById, todayIso, toast, wd } from './js/core.js';
 import { openMilestone, openTask, openV2 } from './js/detail.js';
-import { ganttMarkup, legend, ZOOM } from './js/timeline.js';
+import { ganttMarkup, legend, linkFrames, ZOOM } from './js/timeline.js';
 import { historyView, membersView, questionsView, reorderDialog, settingsView, tableView, todayView, v2View } from './js/views.js';
 
 const main = $('#main');
@@ -116,10 +116,11 @@ function timelineView(m) {
 ${isEditor() && !state.scenario ? html`<button type="button" class="btn sm" data-baseline>${icon('flag')} Set as baseline</button>` : ''}
 <button type="button" class="btn sm" data-print>${icon('print')} Print</button><a class="btn sm" href="/api/export.csv" download>${icon('download')} CSV</a></div>
 ${legend()}
-<div class="gscroll" tabindex="0" role="region" aria-label="Timeline, scrolls sideways">${ganttMarkup({ zoom, before })}</div>
+${ganttMarkup({ zoom, before })}
 <p class="note">Designers work on other assets during each feedback day, so feedback costs calendar time but not design time. Feedback that comes back after its day moves that asset’s dates by the same amount. After round 2, only fixes go into the final file, no new direction.${(state.data.settings.flagged || []).length ? ` ${state.data.settings.flagged.map((f) => `${f.name} (${fmt(f.date)})`).join(' and ')} ${state.data.settings.flagged.length === 1 ? 'counts' : 'count'} as working days.` : ''}</p>
 </div></div>`);
   const sc = $('.gscroll', m);
+  linkFrames(m);
   const todayX = () => { const l = $('.vl.today', m); return l ? (parseFloat(l.style.left) / 100) * ($('.gantt .gt', m).offsetWidth) : 0; };
   requestAnimationFrame(() => { sc.scrollLeft = Math.max(0, todayX() - 3 * 5 * (ZOOM[zoom] || 24)); });
   m.onclick = async (e) => {

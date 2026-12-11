@@ -170,7 +170,16 @@ fieldset.effort label { display: inline-flex; align-items: center; gap: 8px; fon
 .s-buf { background: var(--mist); box-shadow: inset 0 0 0 1px var(--sub); }
 
 /* ---------- the Gantt chart (the reference page's grid) ---------- */
-.gscroll { overflow-x: auto; border: 1px solid var(--hair); border-radius: 16px; background: var(--surface); position: relative; box-shadow: 0 1px 2px rgb(28 48 11 / .05); }
+/* The frame holds the dates header and the rows. overflow: clip (not hidden) rounds the corners without making the frame
+   a scroll container, so the header can stick to the page under the app header (owner, 11 Dec 2026). */
+.gframe { border: 1px solid var(--hair); border-radius: 16px; background: var(--surface); overflow: clip; box-shadow: 0 1px 2px rgb(28 48 11 / .05); }
+.ghwrap { position: sticky; top: var(--stick-top, 0px); z-index: 20; background: var(--surface); overflow-x: auto; scrollbar-width: none; transition: box-shadow .2s var(--ease); }
+.ghwrap::-webkit-scrollbar { display: none; }
+.ghwrap .gr:last-child { border-bottom-color: var(--rule); }
+.gframe.stuck .ghwrap { box-shadow: 0 10px 14px -12px light-dark(rgb(28 48 11 / .45), rgb(0 0 0 / .8)); }
+.ghwrap .gl { z-index: 8; }
+:root:has(.gframe) { scroll-padding-top: calc(var(--stick-top, 0px) + var(--ghead-h, 0px) + 8px); }
+.gscroll { overflow-x: auto; position: relative; }
 .gscroll:focus-visible { outline-offset: -3px; }
 .gantt { position: relative; }
 .gr { display: grid; grid-template-columns: var(--label-w) minmax(0, 1fr); border-bottom: 1px solid var(--hair); }
@@ -384,6 +393,14 @@ dialog::backdrop { background: rgb(20 30 10 / .55); backdrop-filter: blur(3px); 
   .who { margin-left: auto; }
   .gl { padding: 8px 10px; font-size: 13px; }
   .gl small { display: none; }
+  /* Compact dates header on phones, so it doesn't take too much of the screen when it sticks. */
+  .ghead .gl { padding: 5px 10px; font-size: 12px; }
+  .ghead .gt { min-height: 28px; }
+  .ghead .wk { padding-top: 6px; font-size: 11px; }
+  .evrow .gl { padding: 4px 10px; font-size: 12px; }
+  .evrow .gt { min-height: 44px; }
+  .evrow.lines3 .gt { min-height: 64px; }
+  .evl { top: 4px; font-size: 10px; padding: 0 6px; } .evl.line1 { top: 24px; } .evl.line2 { top: 44px; }
   .ph .gl { font-size: 11px; padding: 8px 10px; }
   .grid2, .grid3, .facts { grid-template-columns: minmax(0, 1fr); }
   .drawer { width: 100vw; border-radius: 0; }
@@ -409,7 +426,8 @@ dialog::backdrop { background: rgb(20 30 10 / .55); backdrop-filter: blur(3px); 
   body { background: #fff; }
   .hero { background: #fff; color: #1C300B; padding: 0 0 8px; }
   .hero .eb, .hero h1 { color: #1C300B; }
-  .gscroll { overflow: visible; border: 0; }
+  .gscroll, .gframe { overflow: visible; border: 0; box-shadow: none; }
+  .ghwrap { position: static; overflow: visible; box-shadow: none !important; }
   .gantt { min-width: 0 !important; width: 100%; }
   .gl { position: static; }
   .gr { break-inside: avoid; }
@@ -440,3 +458,4 @@ button.chip.quiet:hover { border-color: var(--sub); color: var(--ink); }
 .card { border-color: var(--hair); }
 /* Headings focused by script (page and panel titles, for screen readers) show no ring; keyboard focus still does. */
 h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
+.group-order li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--hair); } .group-order li > span { flex: 1; min-width: 0; }

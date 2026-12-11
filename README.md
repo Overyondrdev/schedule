@@ -13,14 +13,14 @@ Platform rules: the [overyondrdev.com Handbook](https://github.com/Overyondrdev/
 
 | Page | What |
 | --- | --- |
-| **Timeline** (`/`) | The Gantt chart: one lane per person (Tom, VP of Brand, Sr. Brand Designer), target windows, Website V1.5 and waiting on others. It has the HANDOFF key, a key-dates row (today, milestones, office closed) and labels that stay visible while you scroll sideways. Zoom levels, jump to today, print, CSV. Quiet notes only: deliveries to confirm (Editor) and assets that can't be scheduled. **Capacity** is a small "Over capacity" chip on the lane, for the Editor only; click it to see the weeks. |
+| **Timeline** (`/`) | The Gantt chart: one lane per person (Tom, VP of Brand, Sr. Brand Designer), target windows, Website V1.5 and waiting on others. It has the HANDOFF key, a key-dates row (today, milestones, office closed) and labels that stay visible while you scroll sideways. The dates header (week scale and key dates) sticks under the app header while you scroll down and follows the bars sideways (owner, 11 Dec 2026; compact on phones; Website V2 too). Groups run in the order set in Settings → Timeline groups (Website V1.5 before the target windows, owner, 11 Dec 2026); Today and the CSV follow it. Zoom levels, jump to today, print, CSV. Quiet notes only: deliveries to confirm (Editor) and assets that can't be scheduled. **Capacity** is a small "Over capacity" chip on the lane, for the Editor only; click it to see the weeks. |
 | **Detail panel** | Click any row: owner, effort, priority, dependencies (both ways), requested vs planned, the path (Round 1 → Feedback 1 → Round 2 → Feedback 2 → Final) with each round's delivered date and file or link, notes, comments and history. The Editor edits here, with a live **ripple** (which final dates move, and by how much) before saving. |
 | **Today** (`/today`, `?date=`) | Per person, for any date: what they work on in the **morning and afternoon** (the engine's half-day allocation), what's due or delivered that day, and which assets are **in feedback** (no designer time). Waiting on others is secondary. Weekends and office closures say so. |
 | **Requested vs planned** (`/table`) | **Hidden** (owner, 11 Dec 2026): only the owner sees it, and only with Settings → "Show Requested vs planned" on (off by default). Without it, nobody (owner included) receives requested dates or variances from the API. |
 | **Website V2** (`/v2`) | The separate 10-week plan, with two review days on each phase and the high-end range on Build. |
 | **Questions** (`/questions`) | The owner's inbox: every unresolved comment (with **Adjust this item**) and personal notifications (mentions, replies, proposals, new guest devices). No pre-filled "open items" (owner: "this is day 1 and everything is up for debate"). |
 | **History** (`/history`) | Every change: who, what, when, and the dates it moved. Access changes (members, guest sign-ins, devices) are for the Editor only. |
-| **Members**, **Settings** | Editor only: who has access and their role, guest devices; the calendar (holidays, flagged days), people and lanes, key dates, new items, the baseline, "Show Requested vs planned", seed import, CSV. |
+| **Members**, **Settings** | Editor only: who has access and their role, guest devices; the calendar (holidays, flagged days), people and lanes, the order of the timeline groups, key dates, new items, the baseline, "Show Requested vs planned", seed import, CSV. |
 
 **What-if**: on the timeline, *What-if* lets anyone try edits and reorders on a copy (the engine runs in the
 browser). The timeline marks what would move and by how much, and nothing is saved.
@@ -134,7 +134,7 @@ reference scheduler gives the same finals on it.
 `POST tasks/<id>/actuals` (delivered / feedback_received / feedback_late / attachment) ·
 `POST actuals/<id>/confirm|decline|withdraw` · `POST tasks/<id>/files?name=` (raw body, ≤ 50 MB), `GET /files/<id>` ·
 `PATCH settings` (incl. `show_requested`, `guest_email_confirmation`) · `POST baseline` · `POST milestones`,
-`PATCH milestones/<id>` · `PATCH v2/<id>` · `PATCH sections/<key>` · `GET history` · `POST import` · `GET export.csv` ·
+`PATCH milestones/<id>` · `PATCH v2/<id>` · `PATCH sections/<key>` · `PUT sections/order` (the groups' order, Editor) · `GET history` · `POST import` · `GET export.csv` ·
 `GET|POST comments`, `PATCH comments/<id>`, `POST comments/<id>/resolve|reopen|remove` · `GET questions` ·
 `GET inbox`, `POST inbox/read` · `GET|POST members`, `PATCH members/<email>`, `POST members/<email>/remove|restore`,
 `POST devices/<id>/revoke` · `GET ops/health` (Yondr Ops, `X-Ops-Token`, `{ ok, db_ms }` only).
