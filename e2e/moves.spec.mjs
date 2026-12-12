@@ -274,9 +274,8 @@ test('straight on the timeline: a grip on hover, drag a name to reorder, and a c
   await page.keyboard.press('Escape');
   // The timeline still scrolls sideways.
   const sc = page.locator('.gscroll');
-  await sc.evaluate((el) => { el.scrollLeft = 0; });
-  await sc.evaluate((el) => { el.scrollLeft = 400; });
-  expect(await sc.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+  // (After a save the timeline redraws and scrolls back to today once; poll past that.)
+  await expect.poll(() => sc.evaluate((el) => { el.scrollLeft = 400; return el.scrollLeft; })).toBeGreaterThan(0);
 });
 
 test('a vertical drag only reorders: the whole plan reflows live, finals land on the engine’s dates, the start isn’t set', async ({ browser }) => {
