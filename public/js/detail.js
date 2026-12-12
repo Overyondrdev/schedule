@@ -140,10 +140,10 @@ function canMove(t) {
 function moveLine(t) {
   const st = itemStates()[t.id];
   const reqs = (state.data.move_requests || []).filter((r) => r.task_id === t.id);
-  const resume = t.resume_from ? html`<p class="small muted">Its remaining work starts no earlier than ${halfLabel({ date: t.resume_from, half: t.resume_half })} (moved on the timeline).</p>` : '';
-  const half = t.earliest_start && t.earliest_start_half ? html`<p class="small muted">Its earliest start is the afternoon of ${fmtDay(t.earliest_start)}.</p>` : '';
-  return html`${half}${resume}${st === 'in_progress' && canMove(t) ? html`<p class="small muted">In progress: ${isEditor() ? 'moving it asks you to confirm twice.' : 'a move goes to the owner for approval.'}</p>` : ''}
-${reqs.map((r) => html`<div class="mv-req"><p><b>Move requested</b> by ${nameOf(r.by_email)}: ${r.summary}. Waits for the owner.</p>
+  const resume = t.resume_from ? html`<p class="small muted">Resumes no earlier than ${halfLabel({ date: t.resume_from, half: t.resume_half })}</p>` : '';
+  const half = t.earliest_start && t.earliest_start_half ? html`<p class="small muted">Starts ${fmtDay(t.earliest_start)} (afternoon)</p>` : '';
+  return html`${half}${resume}
+${reqs.map((r) => html`<div class="mv-req"><p><b>Move requested</b> by ${nameOf(r.by_email)}: ${r.summary}. </p>
 <div class="row">${isEditor() ? html`<button type="button" class="btn sm primary" data-review="${r.id}">Review</button>` : ''}${r.by_email === state.me.email ? html`<button type="button" class="btn sm" data-withdraw-move="${r.id}">Withdraw</button>` : ''}</div></div>`)}`;
 }
 const shortLink = (u) => { try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + (x.pathname.length > 1 ? '/…' : ''); } catch { return u; } };
@@ -245,11 +245,11 @@ function actualForm(panel, t, { phase, event, propose = false }) {
   box.noValidate = true;
   render(box, html`<h3 class="h3">${title}</h3>
 ${event !== 'attachment' ? html`<label class="lbl" for="af-date">${event === 'feedback_late' ? 'Now expected on' : 'Date'}</label><input class="input" type="date" id="af-date" name="date" value="${todayIso()}" required>` : ''}
-${event === 'delivered' || event === 'attachment' ? html`<label class="lbl" for="af-link">Link <span class="muted">(Drive, Dropbox, Figma${finalPhase ? ', Highspot or the printer’s proof' : ''})</span></label>
+${event === 'delivered' || event === 'attachment' ? html`<label class="lbl" for="af-link">Link </label>
 <input class="input" type="url" id="af-link" name="link" placeholder="https://…">
 <label class="lbl" for="af-file">Or a file <span class="muted">(up to 50 MB)</span></label><input class="input" type="file" id="af-file" name="file">` : ''}
 <label class="lbl" for="af-note">Note <span class="muted">(optional)</span></label><input class="input" id="af-note" name="note" maxlength="600">
-${propose ? html`<p class="muted small">The owner confirms it with one click; the schedule updates then.</p>` : event === 'feedback_late' ? html`<p class="muted small">Work on this asset resumes the working day after that date; everything after it moves by the same amount.</p>` : event !== 'attachment' ? html`<p class="muted small">The schedule recalculates from this date when you save.</p>` : ''}
+${propose ? html`<p class="muted small">The owner confirms it.</p>` : ''}
 <div class="row end"><button type="button" class="btn" data-cancel>Cancel</button><button type="submit" class="btn primary">${propose ? 'Send to the owner' : 'Save'}</button></div>`);
   const old = $('.mini-form', panel);
   if (old) old.remove();

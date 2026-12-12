@@ -90,8 +90,8 @@ export async function moveFlow(op, { notice = '' } = {}) {
 
   const imp = impactFor(resolved, plan);
   const whoNote = perm.action === 'apply'
-    ? (isEditor() ? 'It’s saved right away and recorded in History.' : 'It’s saved right away, recorded in History under your name, and the owner is told.')
-    : perm.action === 'confirm' ? 'This item is in progress, so you’ll confirm once more.' : 'This item is in progress, so the owner approves this move. Nothing changes until then.';
+    ? (isEditor() ? 'Saved at once, in History.' : 'Saved at once, in History under your name. The owner is told.')
+    : perm.action === 'confirm' ? 'In progress: you’ll confirm once more.' : 'In progress: the owner approves it first.';
 
   let step = 1;
   let busy = false;
@@ -109,7 +109,7 @@ ${impactMarkup(imp)}
       render(body, html`<div class="mv-confirm" role="alertdialog" aria-labelledby="mv-q" aria-describedby="mv-impact">
 <p class="mv-q" id="mv-q">${icon('alert', 18)} <b>${perm.action === 'confirm' ? 'This item is in progress. Move it anyway?' : 'This item is in progress. Send this move to the owner?'}</b></p>
 <div id="mv-impact">${impactMarkup(imp, { compact: true })}</div>
-${perm.action === 'propose' ? html`<p class="muted small">The owner sees this summary, recalculated when they decide, and approves or declines. You’ll get a note either way. Until then it shows as a dashed ghost on the timeline.</p>` : html`<p class="muted small">It’s recorded in History as a move of an item in progress.</p>`}
+${perm.action === 'propose' ? html`<p class="muted small">Nothing changes until the owner approves. You’ll get a note.</p>` : ''}
 <div class="dlg-foot"><button type="button" class="btn" data-mv-back>Back</button><button type="button" class="btn ${perm.action === 'confirm' ? 'danger' : 'primary'}" data-mv-go>${perm.action === 'confirm' ? 'Move it anyway' : 'Send for approval'}</button></div></div>`);
     }
     const f = $('[data-mv-go], [data-mv-next]', body);
@@ -163,7 +163,7 @@ export function reviewRequest(req, { onDone } = {}) {
     render(body, html`${notice ? html`<p class="mv-notice" role="status">${icon('alert', 16)} ${notice}</p>` : ''}
 <p><b>${nameOf(req.by_email)}</b> asks to move this item, which is in progress: ${req.summary}.</p>
 ${error ? html`<p class="err-text">${error} You can decline it.</p>` : html`<p class="imp-did">If you approve (recalculated now):</p>${impactMarkup(impactFor(resolved, prev.plan), { compact: true })}`}
-<label class="lbl" for="rv-note">Note for ${nameOf(req.by_email)} <span class="muted">(optional, if you decline)</span></label>
+<label class="lbl" for="rv-note">Note if you decline <span class="muted">(optional)</span></label>
 <input class="input" id="rv-note" maxlength="300">
 <div class="dlg-foot"><button type="button" class="btn" data-rv-decline>Decline</button>${error ? '' : html`<button type="button" class="btn primary" data-rv-approve autofocus>Approve and recalculate</button>`}</div>`);
   };
@@ -205,8 +205,7 @@ export function movePicker(id) {
     const prev = r && r.resolved ? previewOf(r.resolved) : null;
     const land = prev && r.resolved.dropped ? landing(prev.plan, id) : null;
     const pos = order ? order.indexOf(id) : -1;
-    render(body, html`<p class="muted">${asset ? 'Move its start in half-days, or change its place in the queue. Dependencies and the queue still apply.' : 'Move its bars in half-days.'}</p>
-<div class="mp-row" role="group" aria-label="Start"><span class="mp-k">Start</span>
+    render(body, html`<div class="mp-row" role="group" aria-label="Start"><span class="mp-k">Start</span>
 <button type="button" class="btn sm" data-by="-10" aria-label="A week earlier">−1 wk</button><button type="button" class="btn sm" data-by="-1" aria-label="Half a day earlier">${icon('left', 16)} ½ day</button>
 <output class="mp-v" aria-live="polite">${by ? `${by > 0 ? 'Later' : 'Earlier'} by ${halfDaysText(by)}` : 'Not moved'}</output>
 <button type="button" class="btn sm" data-by="1" aria-label="Half a day later">½ day ${icon('right', 16)}</button><button type="button" class="btn sm" data-by="10" aria-label="A week later">+1 wk</button></div>
@@ -326,8 +325,7 @@ function update() {
     if (dr.by !== dr.lastBy) {
       dr.lastBy = dr.by;
       dr.gt.querySelectorAll('.bar.land').forEach((b) => b.remove());
-      let text = dr.t.kind === 'asset' ? 'Drag sideways to move its start, or up and down to change its place in the queue.' : 'Drag sideways to move its bars.';
-      if (dr.mode === 'keys') text = dr.t.kind === 'asset' ? 'Moving: left and right arrows move the start half a day (Shift: a week), up and down change the queue. Enter to preview, Escape to cancel.' : 'Moving: left and right arrows move the bars half a day (Shift: a week). Enter to preview, Escape to cancel.';
+      let text = dr.mode === 'keys' ? (dr.t.kind === 'asset' ? '← → when · ↑ ↓ order · Enter' : '← → when · Enter') : '';
       if (dr.by) {
         const r = tryResolve({ type: 'shift', task: dr.id, by: dr.by });
         if (r.error) text = r.error;
@@ -335,7 +333,7 @@ function update() {
           const { plan } = previewOf(r.resolved);
           if (r.resolved.dropped) {
             const land = landing(plan, dr.id);
-            text = `${r.resolved.label}${land && !sameHalf(land, r.resolved.dropped) ? ` · lands ${halfLabel(land)}` : ''}`;
+            text = `${halfLabel(r.resolved.dropped)}${land && !sameHalf(land, r.resolved.dropped) ? ` · lands ${halfLabel(land)}` : ''}`;
             // Where it will really land (dashed outline), when that isn't where the ghost is.
             if (!land || !sameHalf(land, r.resolved.dropped)) for (const s of ((plan.tasks[dr.id] || {}).segments || []).filter((x) => x.type !== 'rng')) {
               const el = document.createElement('span');
@@ -349,6 +347,7 @@ function update() {
         }
       }
       dr.tip.textContent = text;
+      dr.tip.hidden = !text;
       live(text);
       const first = dr.ghost.firstElementChild;
       const left = first ? first.offsetLeft + dr.by * dr.halfPx : 0;
@@ -360,15 +359,15 @@ function update() {
   document.querySelectorAll('.gr.drop-before, .gr.drop-after, .gr.drop-no').forEach((r) => r.classList.remove('drop-before', 'drop-after', 'drop-no'));
   dr.ghost.style.transform = '';
   const tg = dr.target;
-  let text = 'Drop it on another row of a person’s queue.';
+  let text = '';
   if (tg && tg.row) {
     tg.row.classList.add(tg.blocked ? 'drop-no' : tg.after ? 'drop-after' : 'drop-before');
-    text = tg.blocked ? 'Only the schedule owner moves an item to another person’s queue.'
-      : `#${dr.order.indexOf(dr.id) + 1} in ${personName(tg.lane)}’s queue${tg.lane !== dr.t.owner ? ' (moves it to them)' : ''}`;
+    text = tg.blocked ? 'Owner only' : `#${dr.order.indexOf(dr.id) + 1}${tg.lane !== dr.t.owner ? ` · to ${personName(tg.lane)}` : ''}`;
   }
   reflow(tg && !tg.blocked ? dr.order : null, tg && tg.lane);
-  if (tg && !tg.blocked && dr.reflowed) text += dr.reflowed.moved ? ` · ${dr.reflowed.moved} final ${dr.reflowed.moved === 1 ? 'date moves' : 'dates move'}` : ' · no dates move';
+  if (tg && !tg.blocked && dr.reflowed) text += dr.reflowed.moved ? ` · ${dr.reflowed.moved} ${dr.reflowed.moved === 1 ? 'date moves' : 'dates move'}` : ' · no dates move';
   dr.tip.textContent = text;
+  dr.tip.hidden = !text;
   live(text);
 }
 

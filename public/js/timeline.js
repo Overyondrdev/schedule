@@ -256,7 +256,7 @@ export const legend = () => html`<div class="key">
 <li><i class="sw s-done"></i>Already delivered</li><li><i class="sw s-rng"></i>May run this long (high end of estimate)</li>
 <li><i class="sw s-ext"></i>Waiting on someone outside the team</li><li><i class="sw s-onb"></i>Onboarding, no deliverable</li>
 <li><i class="sw s-win"></i>Target window, no fixed schedule</li><li><i class="sw s-buf"></i>Buffer day</li>
-<li><i class="sw s-ghost"></i>Move requested, waits for the owner</li></ul></div>`;
+<li><i class="sw s-ghost"></i>Move requested</li></ul></div>`;
 
 // ---------------------------------------------------------------- website V2 (its own timeline)
 export function v2Markup() {

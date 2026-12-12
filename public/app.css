@@ -557,3 +557,20 @@ body.is-moving, body.is-moving .gt[data-movable] .bar { cursor: grabbing; user-s
 .pill.sm { height: 18px; padding: 0 7px; font-size: 11px; }
 .impact.compact .imp-head { font-size: 15.5px; }
 @media (max-width: 640px) { .imp-head { font-size: 16px; } .imp-cols { grid-template-columns: 1fr; } }
+
+/* ---------------------------------------------------------------- the brief tour (public/js/tour.js) */
+.tour-btn { font: 700 16px/1 var(--font-text, inherit); }
+.tour { position: fixed; z-index: 2147483647; width: min(340px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 12px; background: var(--head); color: var(--surface);
+  box-shadow: var(--shadow); animation: tour-in .18s var(--ease); }
+.tour.bottom { left: 16px; right: 16px; bottom: 16px; width: auto; }
+.tour p { margin: 0; }
+.tour-step { font-size: 12px; opacity: .8; font-variant-numeric: tabular-nums; }
+.tour-text { margin: 4px 0 10px !important; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.tour-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.tour .link { color: var(--surface); }
+.tour .btn.primary { background: var(--surface); color: var(--head); border-color: var(--surface); }
+.tour .btn:focus-visible, .tour .link:focus-visible { outline: 3px solid var(--lichen); outline-offset: 2px; }
+.tour-target { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 6px; z-index: 6; }
+@keyframes tour-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tour { animation: none; } }
+@media print { .tour, .tour-btn { display: none; } }

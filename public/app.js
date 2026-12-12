@@ -8,6 +8,7 @@ import { $, $$, api, changed, confirmDialog, dialog, fail, fmt, fmtDay, html, ic
 import { openMilestone, openTask, openV2 } from './js/detail.js';
 import { ganttMarkup, legend, linkFrames, ZOOM } from './js/timeline.js';
 import { installMoves, reviewRequest } from './js/drag.js';
+import { closeTour, maybeTour, startTour } from './js/tour.js';
 import { historyView, membersView, questionsView, reorderDialog, settingsView, tableView, todayView, v2View } from './js/views.js';
 
 const main = $('#main');
@@ -22,6 +23,10 @@ function applyTheme(t) {
   if (b) { b.setAttribute('aria-label', `Theme: ${t === 'light' ? 'light' : t === 'dark' ? 'dark' : 'same as your device'}`); render(b, icon(t === 'dark' ? 'moon' : t === 'light' ? 'sun' : 'contrast')); }
 }
 applyTheme(pref('theme', 'system'));
+$('#tour-btn').addEventListener('click', () => {
+  if ((location.pathname.replace(/\/+$/, '') || '/') !== '/') go('/');
+  requestAnimationFrame(() => startTour());
+});
 $('#theme-btn').addEventListener('click', () => {
   const next = { system: 'light', light: 'dark', dark: 'system' }[pref('theme', 'system')];
   setPref('theme', next); applyTheme(next);
@@ -42,6 +47,7 @@ function route() {
   document.title = `${title} · Brand Schedule`;
   $$('.nav a').forEach((a) => { if (a.getAttribute('href') === path) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   main.onclick = null;
+  closeTour();
   view(main);
   const t = $('#page-title', main);
   if (t && route.moved) t.focus({ preventScroll: true });
@@ -79,7 +85,7 @@ ${unsched.length ? html`<p class="note-line">${icon('alert', 16)}<span>${unsched
 function moveRequestsNote() {
   const reqs = state.data.move_requests || [];
   if (!reqs.length) return '';
-  return html`<p class="note-line">${icon('sliders', 16)}<span><b>${reqs.length} ${reqs.length === 1 ? 'move request' : 'move requests'} ${isEditor() ? 'to decide' : 'waiting for the owner'}:</b> ${reqs.map((r, i) => html`${i ? ', ' : ''}${isEditor() ? html`<button type="button" class="link" data-review="${r.id}">${(taskById(r.task_id) || {}).name}</button>` : html`<button type="button" class="link" data-open="${r.task_id}">${(taskById(r.task_id) || {}).name}</button>`}`)}. The dashed outline shows where ${reqs.length === 1 ? 'it' : 'each'} would go.</span></p>`;
+  return html`<p class="note-line">${icon('sliders', 16)}<span><b>${reqs.length} ${reqs.length === 1 ? 'move request' : 'move requests'} ${isEditor() ? 'to decide' : 'waiting for the owner'}:</b> ${reqs.map((r, i) => html`${i ? ', ' : ''}${isEditor() ? html`<button type="button" class="link" data-review="${r.id}">${(taskById(r.task_id) || {}).name}</button>` : html`<button type="button" class="link" data-open="${r.task_id}">${(taskById(r.task_id) || {}).name}</button>`}`)}. </span></p>`;
 }
 
 function capacityDialog(person) {
@@ -87,7 +93,7 @@ function capacityDialog(person) {
   dialog({ title: `${personName(person)}: capacity`, body: html`${o.map((w) => html`<p><b>${fmt(w.from)} – ${fmt(w.to)}:</b> ${w.demand} days of work planned for ${w.available} working days.</p>
 <table class="tbl"><thead><tr><th scope="col">Week of</th><th scope="col" class="num">Planned</th><th scope="col" class="num">Available</th></tr></thead>
 <tbody>${w.weeks.map((x) => html`<tr><th scope="row">${fmt(x.week)}</th><td class="num">${x.demand}</td><td class="num">${x.available}</td></tr>`)}</tbody></table>`)}
-<p class="muted small">Only you see this. It counts the days of work on ${personName(person)}’s rows against their working days.</p>` });
+<p class="muted small">Only you see this.</p>` });
 }
 
 function scenarioBar() {
@@ -107,8 +113,7 @@ function head() {
   const hol = (s.holidays || []).slice().sort();
   return html`<header class="page-head"><p class="eb">${s.title}</p>
 <h1 id="page-title" tabindex="-1">Timeline</h1>
-<p class="lede">Every asset gets two rounds of feedback, one day each, then a final file.${hol.length ? ` Office closed ${fmt(hol[0])} – ${fmt(hol[hol.length - 1])}.` : ''}</p>
-${base ? html`<p class="muted small">Baseline: the plan agreed on ${fmtDay(base.at.slice(0, 10))}${base.by && base.by.includes('@') ? ` (${nameOf(base.by)})` : ''}.</p>` : ''}</header>`;
+${base ? html`<p class="muted small">Baseline ${fmt(base.at.slice(0, 10))}</p>` : ''}</header>`;
 }
 
 function timelineView(m) {
@@ -125,14 +130,14 @@ ${isEditor() && !state.scenario ? html`<button type="button" class="btn sm" data
 <button type="button" class="btn sm" data-print>${icon('print')} Print</button><a class="btn sm" href="/api/export.csv" download>${icon('download')} CSV</a></div>
 ${legend()}
 ${moveRequestsNote()}
-<p class="move-help muted small" id="move-hint">${state.scenario ? 'Drag a bar to try a move in the what-if.' : 'Grab an item by its bar or its name and drag it: sideways to move it in half-days, up or down to change its place in the queue (on a phone: press and hold). A click still opens it. With the keyboard: focus a bar or a name, press M, then the arrow keys and Enter. You see what moves before anything is saved.'} ${isEditor() ? 'Items in progress ask you to confirm twice.' : 'Items in progress go to the owner for approval.'} Delivered items stay put.</p>
+<p class="sr-only" id="move-hint">Drag to move, or press M then the arrow keys.</p>
 <p class="sr-only" id="move-live" aria-live="polite"></p>
 ${ganttMarkup({ zoom, before })}
-<p class="note">Designers work on other assets during each feedback day, so feedback costs calendar time but not design time. Feedback that comes back after its day moves that asset’s dates by the same amount. After round 2, only fixes go into the final file, no new direction.${(state.data.settings.flagged || []).length ? ` ${state.data.settings.flagged.map((f) => `${f.name} (${fmt(f.date)})`).join(' and ')} ${state.data.settings.flagged.length === 1 ? 'counts' : 'count'} as working days.` : ''}</p>
 </div></div>`);
   const sc = $('.gscroll', m);
   linkFrames(m);
   installMoves(m);
+  if (!state.scenario) maybeTour();
   const todayX = () => { const l = $('.vl.today', m); return l ? (parseFloat(l.style.left) / 100) * ($('.gantt .gt', m).offsetWidth) : 0; };
   requestAnimationFrame(() => { sc.scrollLeft = Math.max(0, todayX() - 3 * 5 * (ZOOM[zoom] || 24)); });
   m.onclick = async (e) => {

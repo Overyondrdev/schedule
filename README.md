@@ -22,6 +22,14 @@ Platform rules: the [overyondrdev.com Handbook](https://github.com/Overyondrdev/
 | **History** (`/history`) | Every change: who, what, when, and the dates it moved. Access changes (members, guest sign-ins, devices) are for the Editor only. |
 | **Members**, **Settings** | Editor only: who has access and their role, guest devices; the calendar (holidays, flagged days), people and lanes (incl. each person's **time off**), the order of the timeline groups, key dates, new items, the baseline, "Show Requested vs planned", seed import, CSV. |
 
+**Little text on screen, a brief tour instead** (owner, 12 Dec 2026: "limit the amount of text on screen always"):
+pages carry only essential labels; the explanations live here. A four-step tour (`public/js/tour.js`) points at the
+real timeline: drag a bar sideways to change when; drag a name up or down to change the order (dates reflow); click
+an item to open details and comment; items in progress need the owner's OK (or, for the owner, a second
+confirmation). It shows once per person (this browser, `localStorage`) on their first Timeline visit after the
+update and again from the **?** in the header; Skip, Done or Escape closes it; no motion with reduced motion; at
+375 px it sits at the bottom of the screen. The drag tip is minimal ("Wed, Jan 27", "#1 · 2 dates move").
+
 **Moving items** (owner, 12 Dec 2026: "make the items on the schedule drag and droppable"; `public/js/moves.js` holds
 the rules, shared by the Worker, which enforces them, and the browser):
 

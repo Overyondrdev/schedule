@@ -35,14 +35,14 @@ test('a viewer drags an item that hasn’t started: preview, saved at once, in H
   await settle(page);
   const before = (await req(page).get('/api/schedule')).plan.tasks.inf;
   await dragBar(page, 'inf', 4, async (row) => {
-    await expect(row.locator('.drag-tip')).toContainText('Earliest start Wed, Jan 27');
+    await expect(row.locator('.drag-tip')).toContainText('Wed, Jan 27');
     await shot(page, '1-dragging-with-ghost');
   });
   const dlg = page.locator('dialog.move-dlg[open]');
   await expect(dlg).toContainText('Earliest start');
   await expect(dlg.locator('.imp-head')).toContainText('Product Infographic finishes');
   await expect(dlg.locator('.imp-net')).toContainText('Net:');
-  await expect(dlg).toContainText('saved right away, recorded in History under your name');
+  await expect(dlg).toContainText('Saved at once, in History under your name');
   await shot(page, '2-preview');
   await dlg.getByRole('button', { name: 'Save and recalculate' }).click();
   await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
@@ -100,7 +100,7 @@ test('a contributor moves an item in progress: a request with a ghost bar; the o
   const before = (await req(maker).get('/api/schedule')).plan.tasks.inf.final;
   await dragBar(maker, 'inf', 10);
   const dlg = maker.locator('dialog.move-dlg[open]');
-  await expect(dlg).toContainText('the owner approves this move');
+  await expect(dlg).toContainText('the owner approves it first');
   await dlg.getByRole('button', { name: 'Continue' }).click();
   await expect(dlg).toContainText('Send this move to the owner?');
   await dlg.getByRole('button', { name: 'Send for approval' }).click();
@@ -135,10 +135,10 @@ test('keyboard: focus a bar, M, arrows, Enter, then the preview', async ({ brows
   const gt = page.locator('.gscroll .gr[data-task="tt"] .gt[data-movable]');
   await gt.focus();
   await page.keyboard.press('m');
-  await expect(page.locator('#move-live')).toContainText('Moving');
+  await expect(page.locator('#move-live')).toContainText('← →');
   await page.keyboard.press('ArrowRight');
   await page.keyboard.press('ArrowRight');
-  await expect(page.locator('#move-live')).toContainText('Earliest start');
+  await expect(page.locator('#move-live')).toHaveText(/^[A-Z][a-z]{2}, [A-Z][a-z]{2} \d+/);
   await page.keyboard.press('Enter');
   const dlg = page.locator('dialog.move-dlg[open]');
   await expect(dlg.getByRole('button', { name: 'Save and recalculate' })).toBeFocused();
@@ -154,7 +154,7 @@ test('keyboard: focus a bar, M, arrows, Enter, then the preview', async ({ brows
   await how.focus();
   await page.keyboard.press('m');
   await page.keyboard.press('ArrowUp');
-  await expect(page.locator('#move-live')).toContainText('#1 in Sam Rivers’s queue');
+  await expect(page.locator('#move-live')).toHaveText(/^#1 · \d+ dates? moves?$/);
   await page.keyboard.press('Enter');
   await expect(page.locator('dialog.move-dlg[open]')).toContainText('Now #1 in the queue');
   await page.keyboard.press('Escape');
@@ -258,7 +258,7 @@ test('straight on the timeline: a grip on hover, drag a name to reorder, and a c
   await page.mouse.move(b.x + 10, b.y - 8);
   await page.mouse.move(b.x + 10, above.y + 10, { steps: 4 });
   await expect(page.locator('.gscroll .gr[data-task="inf"]')).toHaveClass(/drop-before/);
-  await expect(page.locator('.gscroll .gr[data-task="how"] .drag-tip')).toContainText('#1 in Sam Rivers’s queue');
+  await expect(page.locator('.gscroll .gr[data-task="how"] .drag-tip')).toHaveText(/^#1 · \d+ dates? moves?$/);
   await shot(page, '8-mid-drag-name');
   await page.mouse.up();
   const dlg = page.locator('dialog.move-dlg[open]');
@@ -270,7 +270,7 @@ test('straight on the timeline: a grip on hover, drag a name to reorder, and a c
   // M on a focused name starts a keyboard move too.
   await page.locator('.gscroll .gr[data-task="res"] .gl-btn').focus();
   await page.keyboard.press('m');
-  await expect(page.locator('#move-live')).toContainText('Moving');
+  await expect(page.locator('#move-live')).toContainText('← →');
   await page.keyboard.press('Escape');
   // The timeline still scrolls sideways.
   const sc = page.locator('.gscroll');
@@ -296,7 +296,7 @@ test('a vertical drag only reorders: the whole plan reflows live, finals land on
   await expect(page.locator('.gscroll .gr[data-task="inf"]')).toHaveClass(/drop-before/);
   // The reflow: other rows show where the engine would put them, before anything is dropped.
   await expect(page.locator('.gscroll .gr.reflow[data-task="inf"] .reflow-bar').first()).toBeVisible();
-  await expect(page.locator('.gscroll .gr[data-task="how"] .drag-tip')).toContainText('final dates move');
+  await expect(page.locator('.gscroll .gr[data-task="how"] .drag-tip')).toHaveText(/^#1 · \d+ dates move$/);
   await expect(page.locator('.gscroll .gr[data-task="how"] .bar.land:not(.reflow-bar)')).toHaveCount(0);
   await shot(page, '9-reorder-reflow');
   await page.mouse.up();
@@ -401,3 +401,42 @@ test('impact: a move request shows the same summary in the owner’s inbox, reca
   await expect(rv.locator('.imp-net')).toContainText('Overall finish');
   await ishot(owner, '5-move-request-in-owner-inbox');
 });
+
+// The brief tour (public/js/tour.js): once per person on first visit, four one-line steps on the real timeline, "?" again.
+const tshot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/tour-${name}.png` }); };
+for (const [label, viewport] of [['desktop', { width: 1280, height: 900 }], ['375', { width: 375, height: 800 }]]) {
+  test(`tour (${label}): shown once, four steps on the real timeline, re-opened from "?"`, async ({ browser }) => {
+    const page = await pageAs(browser, P.staff, opts({ viewport, tour: true }));
+    await page.goto('/');
+    await settle(page);
+    const card = page.locator('.tour[role=dialog]');
+    await expect(card).toBeVisible();
+    const texts = ['Drag a bar sideways to change when.', 'Drag a name up or down to change the order. Dates reflow.', 'Click any item to open details and comment.', 'Items in progress need the owner’s OK: your move becomes a request.'];
+    for (const [i, t] of texts.entries()) {
+      await expect(card.locator('.tour-text')).toHaveText(t);
+      await expect(card.locator('.tour-step')).toHaveText(`${i + 1} / 4`);
+      await expect(page.locator('.tour-target')).toHaveCount(1);
+      await expect(card.getByRole('button', { name: i === 3 ? 'Done' : 'Next' })).toBeFocused();
+      await page.waitForTimeout(400);
+      if (label === 'desktop' || i < 2) await tshot(page, `${label}-${i + 1}`);
+      await card.getByRole('button', { name: i === 3 ? 'Done' : 'Next' }).click();
+    }
+    await expect(card).toHaveCount(0);
+    await expect(page.locator('.tour-target')).toHaveCount(0);
+    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+    expect(sideways).toBeLessThanOrEqual(0);
+    await page.reload();
+    await settle(page);
+    await expect(card).toHaveCount(0); // once only
+    await page.locator('#tour-btn').click();
+    await expect(card).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(card).toHaveCount(0);
+    // From another page, "?" goes to the timeline first.
+    await page.goto('/history');
+    await settle(page);
+    await page.locator('#tour-btn').click();
+    await expect(page.locator('#page-title')).toHaveText('Timeline');
+    await expect(card).toBeVisible();
+  });
+}
