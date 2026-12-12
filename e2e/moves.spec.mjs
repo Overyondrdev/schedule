@@ -38,7 +38,7 @@ test('a viewer drags an item that hasn’t started: preview, saved at once, in H
     await expect(row.locator('.drag-tip')).toContainText('Earliest start Wed, Jan 27');
     await shot(page, '1-dragging-with-ghost');
   });
-  const dlg = page.locator('dialog.move-dlg');
+  const dlg = page.locator('dialog.move-dlg[open]');
   await expect(dlg).toContainText('Earliest start');
   await expect(dlg.locator('.imp-head')).toContainText('Product Infographic finishes');
   await expect(dlg.locator('.imp-net')).toContainText('Net:');
@@ -65,7 +65,7 @@ test('a viewer drags an item that hasn’t started: preview, saved at once, in H
   await page.mouse.move(b.x + 5, b.y + 5); await page.mouse.down(); await page.mouse.move(b.x + 60, b.y + 5); await page.mouse.move(b.x + 90, b.y + 5);
   await page.keyboard.press('Escape');
   await page.mouse.up();
-  await expect(page.locator('dialog.move-dlg')).toHaveCount(0);
+  await expect(page.locator('dialog.move-dlg[open]')).toHaveCount(0);
   expect((await req(page).get('/api/schedule')).settings.revision).toBe(rev);
 });
 
@@ -75,7 +75,7 @@ test('the owner drags an item in progress: the preview, then “Move it anyway?�
   await settle(page);
   const before = (await req(page).get('/api/schedule')).plan.tasks.deck.final;
   await dragBar(page, 'deck', 4);
-  const dlg = page.locator('dialog.move-dlg');
+  const dlg = page.locator('dialog.move-dlg[open]');
   await expect(dlg.locator('.pills .pill')).toHaveText('In progress');
   await dlg.getByRole('button', { name: 'Continue' }).click();
   await expect(dlg).toContainText('This item is in progress. Move it anyway?');
@@ -99,7 +99,7 @@ test('a contributor moves an item in progress: a request with a ghost bar; the o
   await settle(maker);
   const before = (await req(maker).get('/api/schedule')).plan.tasks.inf.final;
   await dragBar(maker, 'inf', 10);
-  const dlg = maker.locator('dialog.move-dlg');
+  const dlg = maker.locator('dialog.move-dlg[open]');
   await expect(dlg).toContainText('the owner approves this move');
   await dlg.getByRole('button', { name: 'Continue' }).click();
   await expect(dlg).toContainText('Send this move to the owner?');
@@ -118,7 +118,7 @@ test('a contributor moves an item in progress: a request with a ghost bar; the o
   await expect(owner.locator('.inbox .unread', { hasText: 'asks to move' })).toHaveCount(1);
   await shot(owner, '4-proposal-in-owner-inbox');
   await card.getByRole('button', { name: /Review/ }).click();
-  const rv = owner.locator('dialog.move-dlg');
+  const rv = owner.locator('dialog.move-dlg[open]');
   await expect(rv).toContainText('If you approve (recalculated now)');
   await expect(rv.locator('.imp-head')).toContainText('Product Infographic finishes');
   await rv.getByRole('button', { name: 'Approve and recalculate' }).click();
@@ -140,7 +140,7 @@ test('keyboard: focus a bar, M, arrows, Enter, then the preview', async ({ brows
   await page.keyboard.press('ArrowRight');
   await expect(page.locator('#move-live')).toContainText('Earliest start');
   await page.keyboard.press('Enter');
-  const dlg = page.locator('dialog.move-dlg');
+  const dlg = page.locator('dialog.move-dlg[open]');
   await expect(dlg.getByRole('button', { name: 'Save and recalculate' })).toBeFocused();
   await page.keyboard.press('Enter');
   await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
@@ -156,9 +156,9 @@ test('keyboard: focus a bar, M, arrows, Enter, then the preview', async ({ brows
   await page.keyboard.press('ArrowUp');
   await expect(page.locator('#move-live')).toContainText('#1 in Sam Rivers’s queue');
   await page.keyboard.press('Enter');
-  await expect(page.locator('dialog.move-dlg')).toContainText('Now #1 in the queue');
+  await expect(page.locator('dialog.move-dlg[open]')).toContainText('Now #1 in the queue');
   await page.keyboard.press('Escape');
-  await expect(page.locator('dialog.move-dlg')).toHaveCount(0);
+  await expect(page.locator('dialog.move-dlg[open]')).toHaveCount(0);
 });
 
 test('phone (375 px): “Move…” in the detail panel, half-day steps, the preview', async ({ browser }) => {
@@ -166,7 +166,7 @@ test('phone (375 px): “Move…” in the detail panel, half-day steps, the pre
   await page.goto('/#item=res');
   await settle(page);
   await page.locator('dialog.drawer').getByRole('button', { name: 'Move…' }).click();
-  const mp = page.locator('dialog.move-dlg');
+  const mp = page.locator('dialog.move-dlg[open]');
   await mp.getByRole('button', { name: 'Half a day later' }).click();
   await mp.getByRole('button', { name: 'Half a day later' }).click();
   await expect(mp.locator('output').first()).toHaveText('Later by 1 day');
@@ -175,7 +175,7 @@ test('phone (375 px): “Move…” in the detail panel, half-day steps, the pre
   expect(sideways).toBeLessThanOrEqual(0);
   await shot(page, '6-phone-move');
   await mp.getByRole('button', { name: 'Continue' }).click();
-  await page.locator('dialog.move-dlg').getByRole('button', { name: 'Save and recalculate' }).click();
+  await page.locator('dialog.move-dlg[open]').getByRole('button', { name: 'Save and recalculate' }).click();
   await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
 });
 
@@ -193,7 +193,7 @@ test('dragging up or down changes the queue; another person’s lane is the owne
   await page.mouse.move(b.x + 5, above.y + 8);
   await expect(page.locator('.gscroll .gr[data-task="inf"]')).toHaveClass(/drop-before/);
   await page.mouse.up();
-  const dlg = page.locator('dialog.move-dlg');
+  const dlg = page.locator('dialog.move-dlg[open]');
   await expect(dlg).toContainText('Now #1 in the queue');
   await dlg.getByRole('button', { name: 'Save and recalculate' }).click();
   await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
@@ -211,7 +211,7 @@ test('dragging up or down changes the queue; another person’s lane is the owne
   await expect(page.locator('.gscroll .gr[data-task="gl"]')).toHaveClass(/drop-no/);
   await page.mouse.up();
   await expect(page.locator('.toast').last()).toContainText('Only the schedule owner');
-  await expect(page.locator('dialog.move-dlg')).toHaveCount(0);
+  await expect(page.locator('dialog.move-dlg[open]')).toHaveCount(0);
 });
 
 test('touch: press and hold a bar, then drag', async ({ browser }) => {
@@ -229,7 +229,7 @@ test('touch: press and hold a bar, then drag', async ({ browser }) => {
   for (let i = 1; i <= 6; i++) { await touch('touchMove', x + i * 6, y); await page.waitForTimeout(30); }
   await expect(page.locator('.gscroll .gr[data-task="inf"] .drag-ghost')).toBeVisible();
   await touch('touchEnd', x + 36, y);
-  await expect(page.locator('dialog.move-dlg')).toContainText('Earliest start');
+  await expect(page.locator('dialog.move-dlg[open]')).toContainText('Earliest start');
 });
 
 test('straight on the timeline: a grip on hover, drag a name to reorder, and a click still opens the item', async ({ browser }) => {
@@ -261,7 +261,7 @@ test('straight on the timeline: a grip on hover, drag a name to reorder, and a c
   await expect(page.locator('.gscroll .gr[data-task="how"] .drag-tip')).toContainText('#1 in Sam Rivers’s queue');
   await shot(page, '8-mid-drag-name');
   await page.mouse.up();
-  const dlg = page.locator('dialog.move-dlg');
+  const dlg = page.locator('dialog.move-dlg[open]');
   await expect(dlg).toContainText('Now #1 in the queue');
   await expect(page.locator('dialog.drawer')).toHaveCount(0); // the drop didn't also open the item
   await dlg.getByRole('button', { name: 'Save and recalculate' }).click();
@@ -301,7 +301,7 @@ test('a vertical drag only reorders: the whole plan reflows live, finals land on
   await expect(page.locator('.gscroll .gr[data-task="how"] .bar.land:not(.reflow-bar)')).toHaveCount(0);
   await shot(page, '9-reorder-reflow');
   await page.mouse.up();
-  const dlg = page.locator('dialog.move-dlg');
+  const dlg = page.locator('dialog.move-dlg[open]');
   await expect(dlg).toContainText('Now #1 in the queue');
   await dlg.getByRole('button', { name: 'Save and recalculate' }).click();
   await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
@@ -326,7 +326,7 @@ test('impact: moving an item later shows what it gains (others sooner) and what 
   await page.goto('/');
   await settle(page);
   await dragBar(page, 'inf', 10);
-  const dlg = page.locator('dialog.move-dlg');
+  const dlg = page.locator('dialog.move-dlg[open]');
   await expect(dlg.locator('.imp-head')).toHaveText(/^Product Infographic finishes \d+ working days? later \(Feb 1 → .+\)\.$/);
   await expect(dlg.locator('.imp-box.gain')).toContainText('What you gain');
   await expect(dlg.locator('.imp-box.gain')).toContainText(/other items? finish(es)? sooner/);
@@ -356,10 +356,10 @@ test('impact: a tiny move says only this item moves; the phone stacks it calmly'
   await page.goto('/#item=tt');
   await settle(page);
   await page.locator('dialog.drawer').getByRole('button', { name: 'Move…' }).click();
-  const mp = page.locator('dialog.move-dlg');
+  const mp = page.locator('dialog.move-dlg[open]');
   await mp.getByRole('button', { name: 'A week later' }).click();
   await mp.getByRole('button', { name: 'Continue' }).click();
-  const dlg = page.locator('dialog.move-dlg');
+  const dlg = page.locator('dialog.move-dlg[open]');
   await expect(dlg.locator('.imp-only')).toHaveText('Only this item moves. Nothing else changes.');
   await expect(dlg.locator('.imp-box')).toHaveCount(0);
   await expect(dlg.locator('.imp-net')).toContainText('Overall finish');
@@ -371,8 +371,8 @@ test('impact: a tiny move says only this item moves; the phone stacks it calmly'
   await page.goto('/#item=inf');
   await settle(page);
   await page.locator('dialog.drawer').getByRole('button', { name: 'Move…' }).click();
-  await page.locator('dialog.move-dlg').getByRole('button', { name: 'A week later' }).click();
-  await page.locator('dialog.move-dlg').getByRole('button', { name: 'Continue' }).click();
+  await page.locator('dialog.move-dlg[open]').getByRole('button', { name: 'A week later' }).click();
+  await page.locator('dialog.move-dlg[open]').getByRole('button', { name: 'Continue' }).click();
   await expect(page.locator('dialog.move-dlg .imp-box.gain')).toBeVisible();
   const sideways2 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(sideways2).toBeLessThanOrEqual(0);
@@ -388,7 +388,7 @@ test('impact: a move request shows the same summary in the owner’s inbox, reca
   await maker.goto('/');
   await settle(maker);
   await dragBar(maker, 'inf', 10);
-  const dlg = maker.locator('dialog.move-dlg');
+  const dlg = maker.locator('dialog.move-dlg[open]');
   await dlg.getByRole('button', { name: 'Continue' }).click();
   await expect(dlg.locator('#mv-impact .imp-net')).toContainText('Net:');
   await dlg.getByRole('button', { name: 'Send for approval' }).click();
@@ -397,7 +397,7 @@ test('impact: a move request shows the same summary in the owner’s inbox, reca
   await settle(owner);
   await expect(owner.locator('.inbox .unread', { hasText: 'asks to move' })).toContainText('Net:');
   await owner.locator('#moves .mv-card').getByRole('button', { name: /Review/ }).click();
-  const rv = owner.locator('dialog.move-dlg');
+  const rv = owner.locator('dialog.move-dlg[open]');
   await expect(rv.locator('.imp-head')).toContainText('Product Infographic finishes');
   await expect(rv.locator('.imp-net')).toContainText('Overall finish');
   await ishot(owner, '5-move-request-in-owner-inbox');
