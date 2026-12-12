@@ -10,6 +10,7 @@
 //   POST /api/moves/<id>/withdraw                       whoever asked
 // Every applied move goes through commit() (stored plan, revision bump, History with the dates it moved).
 import { calendarFor, computePlan, diffPlans } from '../public/js/engine.js';
+import { impactOf, impactText } from '../public/js/impact.js';
 import { applyPatches, MoveError, movePermission, moveStates, resolveMove } from '../public/js/moves.js';
 import { today } from './clock.js';
 import { bad, conflict, forbidden, HttpError, json, notFound, readJson } from './http.js';
@@ -70,13 +71,6 @@ function cleanMove(raw) {
 }
 
 const finalsMoved = (moves) => (moves || []).filter((m) => m.field === 'final');
-const fmtShort = (iso) => (iso ? new Date(`${iso}T12:00:00Z`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }) : '—');
-function movesText(moves, data) {
-  const f = finalsMoved(moves);
-  if (!f.length) return 'No final dates move.';
-  const name = (id) => (data.tasks.find((t) => t.id === id) || { name: id }).name;
-  return f.map((m) => `${name(m.id)}: ${fmtShort(m.from)} → ${m.to ? fmtShort(m.to) : 'can’t be scheduled'}${m.days != null ? ` (${m.days > 0 ? '+' : '−'}${Math.abs(m.days)} working ${Math.abs(m.days) === 1 ? 'day' : 'days'})` : ''}`).join('\n');
-}
 const who = (user) => user.name || user.email;
 
 async function emailEditors(env, request, { subject, text }) {
@@ -122,14 +116,22 @@ export async function movesRoute(request, env, path, user) {
     if (perm.action === 'propose') {
       const after = computePlan(applyPatches(modelFrom(ctx.data), resolved.patches));
       const preview = diffPlans(ctx.plan, after, ctx.cal).filter((m) => m.field === 'final' || m.field === 'range_end');
+      // The same summary the mover saw (public/js/impact.js), written for the Editor (capacity included).
+      const segs = ((after.tasks[resolved.task.id] || {}).segments || []).filter((x) => x.type !== 'rng').sort((a, b) => (a.date === b.date ? a.off - b.off : a.date < b.date ? -1 : 1));
+      const imp = impactOf({
+        task: resolved.task, before: ctx.plan, after, cal: ctx.cal, tasks: ctx.data.tasks, people: ctx.data.people, milestones: ctx.data.milestones,
+        holidays: ctx.data.settings.holidays || [], states: ctx.states, dropped: resolved.dropped || null,
+        landed: resolved.dropped && segs[0] ? { date: segs[0].date, half: segs[0].off ? 1 : 0 } : null, showCapacity: true,
+        showRequested: ctx.data.settings.show_requested === true, label: resolved.label,
+      });
       const id = newId();
       const summary = `${resolved.label}`;
       await env.DB.prepare('INSERT INTO move_requests (id, task_id, move, summary, preview, base_revision, by_email, at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)')
         .bind(id, resolved.task.id, JSON.stringify(keepable(resolved)), summary, JSON.stringify(preview), ctx.data.settings.revision, user.email, nowIso()).run();
       await record(env, user.email, { action: 'move.request', target_type: 'task', target_id: resolved.task.id, summary: `Asked to move “${name}” (in progress, waits for the owner): ${summary}`, changes: resolved.changes });
-      const text = `${who(user)} asks to move “${name}”, which is in progress: ${summary}. ${finalsMoved(preview).length} final ${finalsMoved(preview).length === 1 ? 'date' : 'dates'} would move. Approve or decline?`;
+      const text = `${who(user)} asks to move “${name}”, which is in progress: ${summary}. ${imp.headline.text} ${imp.net} Approve or decline?`;
       await notifyEditors(env, { kind: 'move_request', text, target_type: 'task', target_id: resolved.task.id, actor: user.email });
-      await emailEditors(env, request, { subject: `Move request: “${name}”`, text: `${who(user)} asks to move “${name}”, which is in progress.\n\n${summary}\n\nWhat would move (when asked):\n${movesText(preview, ctx.data)}` });
+      await emailEditors(env, request, { subject: `Move request: “${name}”`, text: `${who(user)} asks to move “${name}”, which is in progress (${summary}).\n\nWhat it would do (when asked; recalculated when you decide):\n\n${impactText(imp)}` });
       return json({ ok: true, proposed: true, id, moves: [], preview }, 201);
     }
     const res = await apply(env, user, resolved, {

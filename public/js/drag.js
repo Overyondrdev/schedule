@@ -9,10 +9,11 @@
 // in ./moves.js, shared with the Worker, which enforces them. In what-if mode a move is added to the what-if instead.
 import { computePlan, diffPlans } from './engine.js';
 import {
-  $, api, baseModel, changed, dialog, fail, fmt, html, icon, isEditor, itemStates, loadSchedule, moveCtx, nameOf, personName, render, state, taskById, toast, wd,
+  $, api, baseModel, changed, dialog, fail, html, icon, isEditor, itemStates, loadSchedule, moveCtx, nameOf, personName, render, showRequested, state, taskById, toast,
 } from './core.js';
+import { impactOf, shortDate, wdays } from './impact.js';
 import { applyPatches, halfDaysText, halfLabel, movePermission, resolveMove } from './moves.js';
-import { movedText, rippleMarkup } from './ripple.js';
+import { movedText } from './ripple.js';
 
 const reduced = () => matchMedia('(prefers-reduced-motion: reduce)').matches;
 const isLane = (key) => !!(state.data && state.data.people.some((p) => p.id === key));
@@ -33,6 +34,38 @@ function landing(plan, id) {
 }
 const sameHalf = (a, b) => a && b && a.date === b.date && a.half === b.half;
 
+// ---------------------------------------------------------------- the impact summary (./impact.js)
+/** What this move does to the whole schedule, from the plans before and after it. */
+function impactFor(resolved, plan) {
+  const ctx = moveCtx();
+  return impactOf({
+    task: resolved.task, before: ctx.plan, after: plan, cal: state.cal, tasks: ctx.tasks, people: state.data.people,
+    milestones: state.data.milestones, holidays: state.data.settings.holidays || [], states: itemStates(),
+    dropped: resolved.dropped || null, landed: resolved.dropped ? landing(plan, resolved.task.id) : null,
+    showCapacity: isEditor(), showRequested: showRequested(), label: resolved.label,
+  });
+}
+const itemLine = (c) => html`<li><span class="imp-name">${c.name}</span>${c.in_progress ? html` <span class="pill info sm">In progress</span>` : ''} <span class="imp-d">${c.days == null ? 'can’t be scheduled' : `${wdays(c.days)} ${c.days > 0 ? 'later' : 'sooner'} · ${shortDate(c.to)}`}</span></li>`;
+const MAX = 3;
+const capped = (items) => html`${items.slice(0, MAX).map(itemLine)}${items.length > MAX ? html`<li class="muted">and ${items.length - MAX} more (see all date changes)</li>` : ''}`;
+/** The calm summary: headline, why, what you gain, what it affects, the net line, and every date change folded away. */
+export function impactMarkup(imp, { compact = false } = {}) {
+  const all = imp.lanes.reduce((n, l) => n + l.items.length, 0);
+  return html`<div class="impact${compact ? ' compact' : ''}">
+${imp.label && !compact ? html`<p class="imp-did">${imp.label}</p>` : ''}
+<p class="imp-head tone-${imp.headline.tone}">${imp.headline.text}</p>
+${imp.why ? html`<p class="imp-why">${imp.why}</p>` : ''}
+${imp.onlyThis ? html`<p class="imp-only">${imp.nothing ? 'No final date changes.' : 'Only this item moves. Nothing else changes.'}</p>` : ''}
+${imp.gains.length || imp.affects.length ? html`<div class="imp-cols">
+${imp.gains.length ? html`<section class="imp-box gain" aria-labelledby="imp-g"><h3 class="imp-h" id="imp-g">What you gain</h3><ul class="imp-list">${imp.gains.map((g) => html`<li>${g.text}${g.items ? html`<ul class="imp-sub">${capped(g.items)}</ul>` : ''}</li>`)}</ul></section>` : ''}
+${imp.affects.length ? html`<section class="imp-box affect" aria-labelledby="imp-a"><h3 class="imp-h" id="imp-a">What it affects</h3><ul class="imp-list">${imp.affects.map((a) => html`<li>${a.text}${a.groups ? html`${a.groups.map((g) => html`<div class="imp-lane">${g.name}</div><ul class="imp-sub">${capped(g.items)}</ul>`)}` : ''}</li>`)}</ul></section>` : ''}
+</div>` : ''}
+<p class="imp-net">${imp.net}</p>
+${all ? html`<details class="imp-all"><summary>See all date changes (${all})</summary>
+${imp.lanes.map((l) => html`<h4 class="imp-lane">${l.name}</h4><ul class="imp-sub">${l.items.map((c) => html`<li><span class="imp-name">${c.name}</span>${c.in_progress ? html` <span class="pill info sm">In progress</span>` : ''} <span class="imp-d">${shortDate(c.from)} → ${c.to ? shortDate(c.to) : 'can’t be scheduled'}${c.days != null ? html` <span class="delta ${c.days > 0 ? 'later' : 'earlier'}">${c.days > 0 ? '+' : '−'}${wdays(c.days)}</span>` : ''}</span></li>`)}</ul>`)}</details>` : ''}
+</div>`;
+}
+
 function tryResolve(op) {
   try { return { resolved: resolveMove(op, moveCtx()) }; } catch (e) { return { error: e.message }; }
 }
@@ -46,7 +79,7 @@ export async function moveFlow(op, { notice = '' } = {}) {
   const states = itemStates();
   const perm = state.scenario ? { action: 'apply', in_progress: false } : movePermission(state.me, resolved, states);
   if (perm.deny) { toast(perm.deny, { error: true }); return; }
-  const { plan, moves } = previewOf(resolved);
+  const { plan } = previewOf(resolved);
 
   if (state.scenario) {
     state.scenario.ops.push({ type: 'patches', patches: resolved.patches, label: `${task.name}: ${resolved.label}` });
@@ -55,38 +88,28 @@ export async function moveFlow(op, { notice = '' } = {}) {
     return;
   }
 
-  const land = resolved.dropped ? landing(plan, task.id) : null;
-  const finals = moves.filter((m) => m.field === 'final');
-  const later = finals.filter((m) => m.days > 0).length;
-  const earlier = finals.filter((m) => m.days < 0).length;
-  const biggest = finals.slice().sort((a, b) => Math.abs(b.days || 0) - Math.abs(a.days || 0))[0];
-  const impact = finals.length
-    ? `${finals.length} final ${finals.length === 1 ? 'date moves' : 'dates move'}${later ? `, ${later} later` : ''}${earlier ? `, ${earlier} earlier` : ''}.${biggest && biggest.days ? ` The biggest: ${(taskById(biggest.id) || { name: biggest.id }).name}, ${wd(biggest.days)} ${biggest.days > 0 ? 'later' : 'earlier'}.` : ''}`
-    : 'No final dates move.';
+  const imp = impactFor(resolved, plan);
   const whoNote = perm.action === 'apply'
     ? (isEditor() ? 'It’s saved right away and recorded in History.' : 'It’s saved right away, recorded in History under your name, and the owner is told.')
     : perm.action === 'confirm' ? 'This item is in progress, so you’ll confirm once more.' : 'This item is in progress, so the owner approves this move. Nothing changes until then.';
 
   let step = 1;
   let busy = false;
-  const d = dialog({ title: `Move “${task.name}”`, wide: true, labelId: 'mv-title', body: html`<div class="mv-body"></div>` });
+  const d = dialog({ title: `Move ${quoted(task.name)}`, wide: true, labelId: 'mv-title', body: html`<div class="mv-body"></div>` });
   d.classList.add('move-dlg');
   const body = $('.mv-body', d);
   const draw = () => {
     if (step === 1) {
       render(body, html`${notice ? html`<p class="mv-notice" role="status">${icon('alert', 16)} ${notice}</p>` : ''}
 ${perm.in_progress ? html`<p class="pills"><span class="pill info">In progress</span></p>` : ''}
-${resolved.kind !== 'shift' ? html`<p class="mv-label"><b>${resolved.label}.</b></p>` : ''}
-<ul class="mv-what">${resolved.changes.map((c) => html`<li><b>${c.field}</b>: ${c.from == null ? '—' : show(c.from)} → ${show(c.to)}</li>`)}</ul>
-${resolved.dropped ? html`<p class="mv-land">${land ? (sameHalf(land, resolved.dropped) ? html`Work starts <b>${halfLabel(land)}</b>.` : html`It lands on <b>${halfLabel(land)}</b>, not where you dropped it: the queue, dependencies and time off still apply.`) : 'It can’t be scheduled there yet.'}</p>` : ''}
-${rippleMarkup(moves, { title: 'What moves' })}
+${impactMarkup(imp)}
 <p class="muted small">${whoNote}</p>
 <div class="dlg-foot"><button type="button" class="btn" data-mv-cancel>Cancel</button><button type="button" class="btn primary" data-mv-next autofocus>${perm.action === 'apply' ? 'Save and recalculate' : 'Continue'}</button></div>`);
     } else {
       render(body, html`<div class="mv-confirm" role="alertdialog" aria-labelledby="mv-q" aria-describedby="mv-impact">
 <p class="mv-q" id="mv-q">${icon('alert', 18)} <b>${perm.action === 'confirm' ? 'This item is in progress. Move it anyway?' : 'This item is in progress. Send this move to the owner?'}</b></p>
-<p id="mv-impact">${resolved.label}. ${impact}</p>
-${perm.action === 'propose' ? html`<p class="muted small">The owner sees this preview, recalculated when they decide, and approves or declines. You’ll get a note either way. Until then it shows as a dashed ghost on the timeline.</p>` : html`<p class="muted small">It’s recorded in History as a move of an item in progress.</p>`}
+<div id="mv-impact">${impactMarkup(imp, { compact: true })}</div>
+${perm.action === 'propose' ? html`<p class="muted small">The owner sees this summary, recalculated when they decide, and approves or declines. You’ll get a note either way. Until then it shows as a dashed ghost on the timeline.</p>` : html`<p class="muted small">It’s recorded in History as a move of an item in progress.</p>`}
 <div class="dlg-foot"><button type="button" class="btn" data-mv-back>Back</button><button type="button" class="btn ${perm.action === 'confirm' ? 'danger' : 'primary'}" data-mv-go>${perm.action === 'confirm' ? 'Move it anyway' : 'Send for approval'}</button></div></div>`);
     }
     const f = $('[data-mv-go], [data-mv-next]', body);
@@ -124,18 +147,14 @@ ${perm.action === 'propose' ? html`<p class="muted small">The owner sees this pr
   });
 }
 const $$btn = (el) => [...el.querySelectorAll('button')];
-function show(v) {
-  if (typeof v === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(v)) return fmt(v);
-  if (typeof v === 'string' && v.includes('@')) return nameOf(v);
-  if (typeof v === 'string' && isLane(v)) return personName(v);
-  return String(v);
-}
+/** “Name”, unless the name already carries its own quotes. */
+export const quoted = (name) => (/["“”]/.test(name) ? name : `“${name}”`);
 
 // ---------------------------------------------------------------- the owner reviews a move request
 /** Approve (recalculated now) or decline with a note. */
 export function reviewRequest(req, { onDone } = {}) {
   const t = taskById(req.task_id);
-  const d = dialog({ title: `Move request: “${t ? t.name : req.task_id}”`, wide: true, labelId: 'rv-title', body: html`<div class="mv-body"></div>` });
+  const d = dialog({ title: `Move request: ${quoted(t ? t.name : req.task_id)}`, wide: true, labelId: 'rv-title', body: html`<div class="mv-body"></div>` });
   d.classList.add('move-dlg');
   const body = $('.mv-body', d);
   const draw = (notice = '') => {
@@ -143,7 +162,7 @@ export function reviewRequest(req, { onDone } = {}) {
     const prev = resolved ? previewOf(resolved) : null;
     render(body, html`${notice ? html`<p class="mv-notice" role="status">${icon('alert', 16)} ${notice}</p>` : ''}
 <p><b>${nameOf(req.by_email)}</b> asks to move this item, which is in progress: ${req.summary}.</p>
-${error ? html`<p class="err-text">${error} You can decline it.</p>` : html`${rippleMarkup(prev.moves, { title: 'What moves if you approve (recalculated now)' })}`}
+${error ? html`<p class="err-text">${error} You can decline it.</p>` : html`<p class="imp-did">If you approve (recalculated now):</p>${impactMarkup(impactFor(resolved, prev.plan), { compact: true })}`}
 <label class="lbl" for="rv-note">Note for ${nameOf(req.by_email)} <span class="muted">(optional, if you decline)</span></label>
 <input class="input" id="rv-note" maxlength="300">
 <div class="dlg-foot"><button type="button" class="btn" data-rv-decline>Decline</button>${error ? '' : html`<button type="button" class="btn primary" data-rv-approve autofocus>Approve and recalculate</button>`}</div>`);
@@ -176,7 +195,7 @@ export function movePicker(id) {
   let by = 0;
   let order = asset && isLane(t.owner) ? laneIds() : null;
   const startOrder = order ? order.join() : '';
-  const d = dialog({ title: `Move “${t.name}”`, labelId: 'mp-title', body: html`<div class="mp-body"></div>` });
+  const d = dialog({ title: `Move ${quoted(t.name)}`, labelId: 'mp-title', body: html`<div class="mp-body"></div>` });
   d.classList.add('move-dlg');
   const body = $('.mp-body', d);
   const op = () => (by ? { type: 'shift', task: id, by } : order && order.join() !== startOrder ? { type: 'order', task: id, owner: t.owner, order } : null);
@@ -196,7 +215,7 @@ ${order ? html`<div class="mp-row" role="group" aria-label="Place in the queue">
 <output class="mp-v" aria-live="polite">#${pos + 1} of ${order.length} in ${personName(t.owner)}’s queue</output>
 <button type="button" class="btn sm" data-pos="1" aria-label="Down in the queue" ${pos >= order.length - 1 ? 'disabled' : ''}>Down ${icon('down', 16)}</button></div>` : ''}
 ${r && r.error ? html`<p class="err-text">${r.error}</p>` : ''}
-${prev ? html`${land ? html`<p class="mv-land">Work would start <b>${halfLabel(land)}</b>.</p>` : ''}${rippleMarkup(prev.moves, { title: 'What moves' })}` : ''}
+${prev ? html`${land ? html`<p class="mv-land">Work would start <b>${halfLabel(land)}</b>.</p>` : ''}${impactMarkup(impactFor(r.resolved, prev.plan), { compact: true })}` : ''}
 <div class="dlg-foot"><button type="button" class="btn" data-mp-cancel>Cancel</button><button type="button" class="btn primary" data-mp-next ${o && r && r.resolved ? '' : 'disabled'}>Continue</button></div>`);
     if (focus) { const f = $(focus, body); if (f && !f.disabled) f.focus(); }
   };

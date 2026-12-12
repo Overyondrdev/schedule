@@ -202,6 +202,8 @@ test('a move request emails the owner when email is set up (staging: the Outbox 
   assert.equal(env.EMAIL.sent[0].to, OWNER);
   assert.match(env.EMAIL.sent[0].subject, /Move request/);
   assert.match(env.EMAIL.sent[0].text, /questions#moves/);
+  assert.match(env.EMAIL.sent[0].text, /Spring Pitch Deck finishes \d+ working days? later/);
+  assert.match(env.EMAIL.sent[0].text, /Net: .*Overall finish/);
 });
 
 test('rows scheduled by hand shift their bars by half-days; final and feedback days follow the last bar', async () => {

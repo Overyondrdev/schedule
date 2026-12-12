@@ -47,8 +47,21 @@ the rules, shared by the Worker, which enforces them, and the browser):
   requested date (they are hidden and don't drive the plan). A row scheduled by hand (manual, target window, waiting
   on others) shifts all its bars by the dragged half-days, and its final and feedback days by the days its last bar's
   end moved. Onboarding moves with the person's start date (Settings), never by dragging.
-- **Before anything is saved**, a preview shows the change, where the item lands and the ripple (which final dates move,
-  and by how much). Save or Cancel; Escape cancels.
+- **Before anything is saved**, an **impact summary** (owner, 12 Dec 2026: "what's gained by moving the task and what's
+  affected"; `public/js/impact.js`, pure, from the engine's plans before and after, unit-tested in `test/impact.test.js`):
+  - a **headline** about the moved item ("Product Infographic finishes 5 working days later (Feb 1 → Feb 8)") and,
+    when it lands later than where it was dropped, **why**: it waits for a dependency's final or Round 2, the person
+    is away, their lane plans from a later date, the office is closed, or higher-priority work comes first;
+  - **What you gain** (quiet green): other items finishing sooner, biggest first; key dates and office closures now
+    made; capacity relief (Editor only); requested dates now met (only the owner, with "Show Requested vs planned" on);
+  - **What it affects** (quiet amber): other items finishing later, by lane, worst first; key dates or an office
+    closure now missed; new or worse over-capacity (Editor only); items in progress that move, flagged;
+  - a **net line** with the overall finish (the plan's last final): "Net: 3 items sooner by 1 working day, 4 items
+    later by 1–5 working days. Overall finish unchanged (Apr 1).";
+  - every date change, grouped by lane, folded under "See all date changes". A move that changes nothing else says
+    "Only this item moves. Nothing else changes."
+  The same summary shows in the second confirmation, in Move…, in the owner's review of a move request (recalculated
+  when opened) and in the move-request email and Inbox note. Save or Cancel; Escape cancels.
 - **Who may move what** (the state comes from the data; "today" is US Pacific):
   - **Delivered** (the final is delivered): nobody.
   - **In progress**: not delivered, and any of: an update recorded on it (a delivery, feedback, a file or link, or a

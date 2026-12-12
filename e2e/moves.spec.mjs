@@ -40,7 +40,8 @@ test('a viewer drags an item that hasn’t started: preview, saved at once, in H
   });
   const dlg = page.locator('dialog.move-dlg');
   await expect(dlg).toContainText('Earliest start');
-  await expect(dlg.locator('.ripple')).toContainText('final date');
+  await expect(dlg.locator('.imp-head')).toContainText('Product Infographic finishes');
+  await expect(dlg.locator('.imp-net')).toContainText('Net:');
   await expect(dlg).toContainText('saved right away, recorded in History under your name');
   await shot(page, '2-preview');
   await dlg.getByRole('button', { name: 'Save and recalculate' }).click();
@@ -75,10 +76,10 @@ test('the owner drags an item in progress: the preview, then “Move it anyway?�
   const before = (await req(page).get('/api/schedule')).plan.tasks.deck.final;
   await dragBar(page, 'deck', 4);
   const dlg = page.locator('dialog.move-dlg');
-  await expect(dlg.locator('.pill')).toHaveText('In progress');
+  await expect(dlg.locator('.pills .pill')).toHaveText('In progress');
   await dlg.getByRole('button', { name: 'Continue' }).click();
   await expect(dlg).toContainText('This item is in progress. Move it anyway?');
-  await expect(dlg).toContainText('final date');
+  await expect(dlg.locator('.imp-net')).toContainText('Net:');
   await shot(page, '3-double-confirm');
   await dlg.getByRole('button', { name: 'Move it anyway' }).click();
   await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
@@ -118,7 +119,8 @@ test('a contributor moves an item in progress: a request with a ghost bar; the o
   await shot(owner, '4-proposal-in-owner-inbox');
   await card.getByRole('button', { name: /Review/ }).click();
   const rv = owner.locator('dialog.move-dlg');
-  await expect(rv.locator('.ripple')).toContainText('recalculated now');
+  await expect(rv).toContainText('If you approve (recalculated now)');
+  await expect(rv.locator('.imp-head')).toContainText('Product Infographic finishes');
   await rv.getByRole('button', { name: 'Approve and recalculate' }).click();
   await expect(owner.locator('.toast').last()).toContainText('Saved and recalculated');
   expect((await req(owner).get('/api/schedule')).plan.tasks.inf.final > before).toBeTruthy();
@@ -168,7 +170,7 @@ test('phone (375 px): “Move…” in the detail panel, half-day steps, the pre
   await mp.getByRole('button', { name: 'Half a day later' }).click();
   await mp.getByRole('button', { name: 'Half a day later' }).click();
   await expect(mp.locator('output').first()).toHaveText('Later by 1 day');
-  await expect(mp.locator('.ripple')).toBeVisible();
+  await expect(mp.locator('.impact .imp-net')).toBeVisible();
   const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(sideways).toBeLessThanOrEqual(0);
   await shot(page, '6-phone-move');
@@ -314,4 +316,89 @@ test('a vertical drag only reorders: the whole plan reflows live, finals land on
   expect(finals(s1.plan)).toEqual(finals(expected));
   expect(s1.plan.tasks.how.final < s0.plan.tasks.how.final).toBeTruthy();
   expect(s1.plan.tasks.inf.final > s0.plan.tasks.inf.final).toBeTruthy();
+});
+
+// The impact summary (public/js/impact.js): what is gained, what is affected, the net line, the details by lane.
+const ishot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/impact-${name}.png` }); };
+
+test('impact: moving an item later shows what it gains (others sooner) and what it affects, with the net line', async ({ browser }) => {
+  const page = await pageAs(browser, P.owner, opts());
+  await page.goto('/');
+  await settle(page);
+  await dragBar(page, 'inf', 10);
+  const dlg = page.locator('dialog.move-dlg');
+  await expect(dlg.locator('.imp-head')).toHaveText(/^Product Infographic finishes \d+ working days? later \(Feb 1 → .+\)\.$/);
+  await expect(dlg.locator('.imp-box.gain')).toContainText('What you gain');
+  await expect(dlg.locator('.imp-box.gain')).toContainText(/other items? finish(es)? sooner/);
+  await expect(dlg.locator('.imp-net')).toHaveText(/^Net: \d+ items? sooner by .+, \d+ items? later by .+\. Overall finish /);
+  const details = dlg.locator('details.imp-all');
+  await expect(details.locator('summary')).toHaveText(/See all date changes \(\d+\)/);
+  await details.locator('summary').click();
+  await expect(details.locator('h4.imp-lane').first()).toHaveText('Sam Rivers');
+  await details.locator('summary').click();
+  await ishot(page, '1-preview-gains-and-affects');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  // Moving an item earlier: it's the headline, the others it overtakes are what it affects, by lane.
+  const row = page.locator('.gscroll .gr[data-task="how"]');
+  await page.keyboard.press('Escape');
+  await row.locator('.gl-btn').focus();
+  await page.keyboard.press('m');
+  await page.keyboard.press('ArrowUp');
+  await page.keyboard.press('Enter');
+  await expect(dlg.locator('.imp-head')).toHaveText(/"How it works" flyer finishes \d+ working days? sooner/);
+  await expect(dlg.locator('.imp-box.affect')).toContainText('What it affects');
+  await expect(dlg.locator('.imp-box.affect .imp-lane').first()).toHaveText('Sam Rivers');
+  await ishot(page, '2-reorder-sooner-with-affects');
+});
+
+test('impact: a tiny move says only this item moves; the phone stacks it calmly', async ({ browser }) => {
+  const page = await pageAs(browser, P.staff, opts({ viewport: { width: 375, height: 800 } }));
+  await page.goto('/#item=tt');
+  await settle(page);
+  await page.locator('dialog.drawer').getByRole('button', { name: 'Move…' }).click();
+  const mp = page.locator('dialog.move-dlg');
+  await mp.getByRole('button', { name: 'A week later' }).click();
+  await mp.getByRole('button', { name: 'Continue' }).click();
+  const dlg = page.locator('dialog.move-dlg');
+  await expect(dlg.locator('.imp-only')).toHaveText('Only this item moves. Nothing else changes.');
+  await expect(dlg.locator('.imp-box')).toHaveCount(0);
+  await expect(dlg.locator('.imp-net')).toContainText('Overall finish');
+  const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(sideways).toBeLessThanOrEqual(0);
+  await ishot(page, '3-tiny-move-phone');
+  await dlg.getByRole('button', { name: 'Cancel' }).click();
+  // A bigger move on the phone: the boxes stack.
+  await page.goto('/#item=inf');
+  await settle(page);
+  await page.locator('dialog.drawer').getByRole('button', { name: 'Move…' }).click();
+  await page.locator('dialog.move-dlg').getByRole('button', { name: 'A week later' }).click();
+  await page.locator('dialog.move-dlg').getByRole('button', { name: 'Continue' }).click();
+  await expect(page.locator('dialog.move-dlg .imp-box.gain')).toBeVisible();
+  const sideways2 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(sideways2).toBeLessThanOrEqual(0);
+  await ishot(page, '4-phone-gains-and-affects');
+});
+
+test('impact: a move request shows the same summary in the owner’s inbox, recalculated when opened', async ({ browser }) => {
+  const owner = await pageAs(browser, P.owner, opts());
+  await owner.goto('/');
+  await settle(owner);
+  await req(owner).post('/api/tasks/inf/actuals', { phase: 'round1', event: 'delivered', date: '2027-01-26' });
+  const maker = await pageAs(browser, P.maker, opts());
+  await maker.goto('/');
+  await settle(maker);
+  await dragBar(maker, 'inf', 10);
+  const dlg = maker.locator('dialog.move-dlg');
+  await dlg.getByRole('button', { name: 'Continue' }).click();
+  await expect(dlg.locator('#mv-impact .imp-net')).toContainText('Net:');
+  await dlg.getByRole('button', { name: 'Send for approval' }).click();
+  await expect(maker.locator('.toast').last()).toContainText('Sent to the owner');
+  await owner.goto('/questions');
+  await settle(owner);
+  await expect(owner.locator('.inbox .unread', { hasText: 'asks to move' })).toContainText('Net:');
+  await owner.locator('#moves .mv-card').getByRole('button', { name: /Review/ }).click();
+  const rv = owner.locator('dialog.move-dlg');
+  await expect(rv.locator('.imp-head')).toContainText('Product Infographic finishes');
+  await expect(rv.locator('.imp-net')).toContainText('Overall finish');
+  await ishot(owner, '5-move-request-in-owner-inbox');
 });
