@@ -221,3 +221,14 @@ test('rows scheduled by hand shift their bars by half-days; final and feedback d
   const cal = buildCalendar([], '2026-11-30', '2029-01-31');
   assert.throws(() => resolveMove({ type: 'shift', task: onb.id, by: 2 }, { tasks: data.tasks, plan, cal, actuals: [] }), /start date/);
 });
+
+test('staging: a reset keeps revisions going up, so no isolate serves a plan from before the reset', async () => {
+  const { resetStaging } = await import('../src/staging.js');
+  const env = await seeded({ STAGING: '1' });
+  const r0 = (await schedule(env)).settings.revision;
+  await resetStaging(env);
+  const r1 = Number(env.DB.sqlite.prepare("SELECT value FROM settings WHERE key = 'revision'").get().value);
+  assert.ok(r1 > r0, `${r1} > ${r0}`);
+  await resetStaging(env);
+  assert.ok(Number(env.DB.sqlite.prepare("SELECT value FROM settings WHERE key = 'revision'").get().value) > r1);
+});

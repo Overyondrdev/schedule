@@ -82,7 +82,8 @@ test('the owner drags an item in progress: the preview, then “Move it anyway?�
   await dlg.getByRole('button', { name: 'Move it anyway' }).click();
   await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
   const s = await req(page).get('/api/schedule');
-  expect(s.plan.tasks.deck.final > before).toBeTruthy();
+  const last = (await req(page).get('/api/history?limit=1')).items[0];
+  expect(s.plan.tasks.deck.final > before, `${before} → ${s.plan.tasks.deck.final}: ${JSON.stringify(last.changes)}`).toBeTruthy();
   expect((await req(page).get('/api/history?limit=1')).items[0].summary).toContain('in progress, confirmed twice');
 });
 

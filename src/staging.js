@@ -124,6 +124,10 @@ export async function resetStaging(env, { sample = true } = {}) {
     "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%' AND name NOT IN ('d1_migrations', 'staging_test_keys', 'schema_meta')",
   ).all();
   resetPlanCache();
+  // Revisions only ever go up, also across resets: other isolates keep the plan of a revision in memory (src/store.js),
+  // and a restarted count would hand them a plan from before the reset (and stale-preview checks would pass wrongly).
+  const prev = await env.DB.prepare("SELECT value FROM settings WHERE key = 'revision'").first().catch(() => null);
+  const keepFrom = (Number(prev && prev.value) || 0) + 1;
   const seq = await env.DB.prepare("SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'sqlite_sequence'").first();
   // Staging only (checked above): the one place that empties tables and the bucket (scripts/check.mjs allows it here).
   await env.DB.batch([
@@ -138,14 +142,18 @@ export async function resetStaging(env, { sample = true } = {}) {
     cursor = page.truncated ? page.cursor : undefined;
   } while (cursor);
   const out = { people: Object.keys(TEST_PEOPLE).length, files_removed: files };
+  const keepRevision = () => env.DB.prepare(`INSERT INTO settings (key, value, updated_at) VALUES ('revision', ?, ?)
+    ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).bind(String(keepFrom), new Date().toISOString()).run();
   if (sample) {
     out.sample = await loadSample(env);
+    await keepRevision();
     // Day 1: the sample's plan is the agreed baseline, so nothing shows as behind (as in production).
     const plan = planOf(await loadAll(env));
     const finals = Object.fromEntries(Object.values(plan.tasks).filter((t) => t.final).map((t) => [t.id, t.final]));
     await env.DB.prepare("INSERT INTO settings (key, value, updated_by, updated_at) VALUES ('baseline', ?, 'staging-sample', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
       .bind(JSON.stringify({ at: new Date().toISOString(), by: 'staging-sample', finals }), new Date().toISOString()).run();
-  }
+  } else await keepRevision();
+  resetPlanCache();
   return out;
 }
 
