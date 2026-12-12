@@ -4,6 +4,7 @@ import {
   $, $$, ago, api, avatar, changed, confirmDialog, dialog, fail, fmt, fmtDay, fmtLong, html, icon, isEditor, loadSchedule, nameOf,
   offRuns, parseDateList, personName, raw, render, ROUND, shownPlan, state, STATUS, taskById, toast, wd,
 } from './core.js';
+import { reviewRequest } from './drag.js';
 import { historyItem, openTask, openV2 } from './detail.js';
 import { movedText, preview, rippleMarkup } from './ripple.js';
 import { legend, linkFrames, v2Markup } from './timeline.js';
@@ -64,7 +65,7 @@ ${waiting.length ? html`<p class="muted small secondary">Waiting on others: ${wa
   const ext = data.tasks.filter((t) => t.kind === 'external' && t.owner === 'external' && (plan.tasks[t.id] && (plan.tasks[t.id].segments || []).some((g) => covers(g, 0) || covers(g, 1))));
   const prevDay = cal.days[cal.at(date, { before: true }) - (cal.isWorking(date) ? 1 : 0)];
   const nextDay = cal.days[cal.at(date) + (cal.isWorking(date) ? 1 : 0)];
-  render(main, html`${pageHead('Today', fmtLong(date), working ? 'What each person works on, by half-day, as planned.' : holiday ? 'Office closed.' : 'Not a working day.')}
+  render(main, html`${pageHead('Today', fmtLong(date), working ? '' : holiday ? 'Office closed.' : 'Not a working day.')}
 <div class="toolbar" role="group" aria-label="Day"><button type="button" class="btn sm icon" data-go="${prevDay}" aria-label="Previous working day">${icon('left')}</button>
 <label class="sr-only" for="today-date">Date</label><input class="input" type="date" id="today-date" value="${date}">
 <button type="button" class="btn sm icon" data-go="${nextDay}" aria-label="Next working day">${icon('right')}</button>
@@ -87,7 +88,7 @@ export function tableView(main, { all = false, sort = 'variance' } = {}) {
   const rows = state.data.tasks.map((t) => ({ t, p: plan.tasks[t.id] || {} })).filter((x) => all || x.t.requested_date);
   const key = { variance: (x) => -(x.p.variance ?? -999), name: (x) => x.t.name.toLowerCase(), final: (x) => x.p.final || 'z', owner: (x) => personName(x.t.owner) };
   rows.sort((a, b) => (key[sort](a) < key[sort](b) ? -1 : key[sort](a) > key[sort](b) ? 1 : 0));
-  render(main, html`${pageHead('Requested vs planned', 'Requested vs planned', 'Only you see this page. Variance is in working days between the date asked for and the planned final.')}
+  render(main, html`${pageHead('Requested vs planned', 'Requested vs planned', 'Only you see this page. Variance in working days.')}
 <div class="toolbar"><label class="check"><input type="checkbox" id="tv-all" ${all ? 'checked' : ''}> Show items without a requested date</label>
 <label class="lbl inline" for="tv-sort">Sort by</label><select class="input" id="tv-sort">${[['variance', 'Most late first'], ['final', 'Planned final'], ['owner', 'Owner'], ['name', 'Name']].map(([k, l]) => html`<option value="${k}" ${k === sort ? 'selected' : ''}>${l}</option>`)}</select></div>
 <div class="table-wrap" tabindex="0" role="region" aria-label="Requested vs planned"><table class="tbl">
@@ -105,7 +106,7 @@ export function tableView(main, { all = false, sort = 'variance' } = {}) {
 export function v2View(main) {
   const launch = state.data.v2.find((p) => p.date && !p.start);
   const first = state.data.v2.find((p) => p.start);
-  render(main, html`${pageHead('Website V2 · proposed', launch ? `A full redesign, live ${fmtDay(launch.date)}` : 'Website V2', first && launch ? `From the brief on ${fmtDay(first.start)} to launch on ${fmtDay(launch.date)}. Every phase ends with two one-day review rounds.` : '')}
+  render(main, html`${pageHead('Website V2 · proposed', launch ? `A full redesign, live ${fmtDay(launch.date)}` : 'Website V2', '')}
 <ul class="other v2-key" aria-label="Key"><li><i class="sw s-vp"></i>VP of Brand</li><li><i class="sw s-r1"></i>Partner work</li><li><i class="sw s-r2"></i>In-house content</li><li><i class="sw s-ext"></i>Waiting on partners</li><li><i class="sw s-fb"></i>Review day, 1 day each</li><li><i class="sw s-rng"></i>May run this long</li></ul>
 ${v2Markup()}`);
   linkFrames(main);
@@ -114,12 +115,13 @@ ${v2Markup()}`);
 
 // ---------------------------------------------------------------- Questions: the owner's inbox
 export async function questionsView(main) {
-  render(main, html`${pageHead('Questions', 'Open questions', 'Every unresolved comment and question on the schedule. Answer, adjust the item, or resolve.')}<p class="muted">Loading…</p>`);
+  render(main, html`${pageHead('Questions', 'Open questions', '')}<p class="muted">Loading…</p>`);
   let q; let inbox;
-  try { [q, inbox] = await Promise.all([api('questions'), api('inbox')]); } catch (e) { fail(e); return; }
+  try { [q, inbox] = await Promise.all([api('questions'), api('inbox'), loadSchedule()]); } catch (e) { fail(e); return; }
   const targetLabel = (c) => ({ task: '', milestone: 'Key date · ', v2: 'Website V2 · ' })[c.target_type] || '';
   const unread = inbox.items.filter((n) => !n.read_at);
-  render(main, html`${pageHead('Questions', 'Open questions', 'Every unresolved comment and question on the schedule. Answer, adjust the item, or resolve.')}
+  render(main, html`${pageHead('Questions', 'Open questions', '')}
+${movesSection()}
 <section aria-labelledby="q-threads"><h2 class="h2" id="q-threads">Unresolved comments <span class="count">${q.threads.length}</span></h2>
 ${q.threads.length ? html`<ul class="threads">${q.threads.map((c) => html`<li class="q-card">${avatar(c.author)}<div class="q-main">
 <p class="q-meta"><b>${nameOf(c.author)}</b> on <button type="button" class="link" data-q="${c.id}" data-type="${c.target_type}" data-id="${c.target_id}" data-part="${c.part || ''}">${targetLabel(c)}${c.target_name || 'an item'}${c.part ? ` · ${({ round1: 'Round 1', feedback1: 'Feedback 1', round2: 'Round 2', feedback2: 'Feedback 2', final: 'Final' })[c.part]}` : ''}</button> <span class="muted">${ago(c.created_at)}${c.replies ? ` · ${c.replies} ${c.replies === 1 ? 'reply' : 'replies'}` : ''}</span></p>
@@ -129,30 +131,45 @@ ${q.threads.length ? html`<ul class="threads">${q.threads.map((c) => html`<li cl
 ${c.can_resolve ? html`<button type="button" class="btn sm" data-resolve="${c.id}">Resolve</button>` : ''}</div></div></li>`)}</ul>` : html`<div class="empty"><h3>No open questions</h3><p>Questions people ask on the schedule show up here.</p></div>`}</section>
 <section aria-labelledby="q-inbox"><h2 class="h2" id="q-inbox">For you <span class="count">${unread.length}</span></h2>
 ${unread.length ? html`<button type="button" class="link sm" data-read-all>Mark all as read</button>` : ''}
-${inbox.items.length ? html`<ul class="inbox">${inbox.items.slice(0, 40).map((n) => html`<li class="${n.read_at ? 'read' : 'unread'}"><span class="dot" aria-hidden="true"></span><div><p>${n.text}</p><p class="muted small">${ago(n.created_at)}${n.target_type === 'task' ? html` · <button type="button" class="link sm" data-n-open="${n.target_id}" data-n="${n.id}">Open</button>` : ''}</p></div></li>`)}</ul>` : html`<p class="muted">Nothing yet. Mentions, replies and updates for you land here.</p>`}</section>`);
+${inbox.items.length ? html`<ul class="inbox">${inbox.items.slice(0, 40).map((n) => html`<li class="${n.read_at ? 'read' : 'unread'}"><span class="dot" aria-hidden="true"></span><div><p>${n.text}</p><p class="muted small">${ago(n.created_at)}${n.target_type === 'task' ? html` · <button type="button" class="link sm" data-n-open="${n.target_id}" data-n="${n.id}" data-kind="${n.kind}">Open</button>` : ''}</p></div></li>`)}</ul>` : html`<p class="muted">Nothing yet. Mentions, replies and updates for you land here.</p>`}</section>`);
   main.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     try {
-      if (b.dataset.adjust) openTask(b.dataset.id, { adjust: b.dataset.adjust, about: q.threads.find((c) => c.id === b.dataset.adjust) });
+      if (b.dataset.review) { const req = (state.data.move_requests || []).find((x) => x.id === b.dataset.review); if (req) reviewRequest(req, { onDone: () => questionsView(main) }); else toast('That request was already decided.'); }
+      else if (b.dataset.withdrawMove) { await api(`moves/${b.dataset.withdrawMove}/withdraw`, { method: 'POST', body: {} }); toast('Withdrawn.'); await loadSchedule(); questionsView(main); }
+      else if (b.dataset.adjust) openTask(b.dataset.id, { adjust: b.dataset.adjust, about: q.threads.find((c) => c.id === b.dataset.adjust) });
       else if (b.dataset.q) {
         if (b.dataset.type === 'task') openTask(b.dataset.id, { tab: 'comments', part: b.dataset.part || null });
         else if (b.dataset.type === 'v2') openV2(b.dataset.id);
         else { const { openMilestone } = await import('./detail.js'); openMilestone(b.dataset.id); }
       } else if (b.dataset.resolve) { await api(`comments/${b.dataset.resolve}/resolve`, { method: 'POST', body: {} }); toast('Resolved.'); questionsView(main); }
       else if (b.hasAttribute('data-read-all')) { await api('inbox/read', { method: 'POST', body: {} }); state.me.unread = 0; changed('inbox'); questionsView(main); }
-      else if (b.dataset.nOpen) { await api('inbox/read', { method: 'POST', body: { ids: [Number(b.dataset.n)] } }); openTask(b.dataset.nOpen, { tab: 'comments' }); }
+      else if (b.dataset.nOpen) { await api('inbox/read', { method: 'POST', body: { ids: [Number(b.dataset.n)] } }); openTask(b.dataset.nOpen, { tab: /^move|moved/.test(b.dataset.kind || '') ? 'details' : 'comments' }); }
     } catch (err) { fail(err); }
   };
   if (unread.length) { state.me.unread = unread.length; changed('inbox'); }
+  if (location.hash === '#moves') { const el = $('#moves', main); if (el) el.scrollIntoView({ block: 'start' }); }
+}
+
+/** Move requests (owner, 12 Dec 2026): the owner decides; whoever asked can withdraw. */
+function movesSection() {
+  const reqs = (state.data.move_requests || []).filter((r) => isEditor() || r.by_email === state.me.email);
+  if (!reqs.length && !isEditor()) return '';
+  return html`<section aria-labelledby="q-moves" id="moves"><h2 class="h2" id="q-moves">Move requests <span class="count">${reqs.length}</span></h2>
+${reqs.length ? html`<ul class="threads">${reqs.map((r) => html`<li class="q-card mv-card">${avatar(r.by_email)}<div class="q-main">
+<p class="q-meta"><b>${nameOf(r.by_email)}</b> asks to move <button type="button" class="link" data-n-open="${r.task_id}" data-kind="move">${(taskById(r.task_id) || { name: r.task_id }).name}</button> <span class="muted">${ago(r.at)} · in progress</span></p>
+<p class="q-body">${r.summary}. ${r.preview.filter((m) => m.field === 'final').length} final ${r.preview.filter((m) => m.field === 'final').length === 1 ? 'date' : 'dates'} would have moved when asked.</p>
+<div class="row">${isEditor() ? html`<button type="button" class="btn sm primary" data-review="${r.id}">Review: approve or decline</button>` : ''}${r.by_email === state.me.email ? html`<button type="button" class="btn sm" data-withdraw-move="${r.id}">Withdraw</button>` : ''}</div></div></li>`)}</ul>`
+    : html`<p class="muted">None.</p>`}</section>`;
 }
 
 // ---------------------------------------------------------------- History
 export async function historyView(main) {
-  render(main, html`${pageHead('History', 'Every change', 'Who changed what, when, and which dates it moved.')}<p class="muted">Loading…</p>`);
+  render(main, html`${pageHead('History', 'Every change', '')}<p class="muted">Loading…</p>`);
   try {
     const { items } = await api('history?limit=200');
-    render(main, html`${pageHead('History', 'Every change', 'Who changed what, when, and which dates it moved.')}
+    render(main, html`${pageHead('History', 'Every change', '')}
 ${items.length ? html`<ol class="hist big">${items.map((h) => html`${historyItem(h)}`)}</ol>` : html`<div class="empty"><h3>No changes yet</h3></div>`}`);
     $$('.h-item', main).forEach((li) => {
       const h = items.find((x) => `h-${x.id}` === li.id);
@@ -176,7 +193,7 @@ export async function membersView(main) {
   const lanes = state.data.people;
   const transport = { resend: 'email through Resend', cloudflare: 'email through Cloudflare Email Routing, verified addresses only', outbox: 'staging keeps emails in the Outbox', off: 'not set up yet' }[d.email_transport];
   const role = (m) => (m.owner ? 'Editor (owner)' : m.role === 'contributor' ? `Contributor · ${personName(m.lane)}’s lane` : m.role === 'editor' ? 'Editor (staging)' : 'Viewer');
-  render(main, html`${pageHead('Members', 'Who can open the schedule', 'Only these people can open it. Everyone can comment; contributors can also send deliveries on their own lane for you to confirm. Only you change the schedule.')}
+  render(main, html`${pageHead('Members', 'Who can open the schedule', '')}
 <div class="table-wrap" tabindex="0" role="region" aria-label="Members"><table class="tbl members">
 <thead><tr><th scope="col">Person</th><th scope="col">Access</th><th scope="col">Signs in with</th><th scope="col">Last seen</th><th scope="col"><span class="sr-only">Actions</span></th></tr></thead>
 <tbody>${d.members.map((m) => html`<tr class="${m.removed_at ? 'removed' : ''}"><th scope="row">${avatar(m.email, 'sm')} <span><b>${m.name || nameOf(m.email)}</b><br><span class="muted small">${m.email}</span></span></th>
@@ -188,12 +205,10 @@ export async function membersView(main) {
 <div><label class="lbl" for="am-name">Name</label><input class="input" id="am-name" name="name" maxlength="80"></div>
 <div><label class="lbl" for="am-role">Access</label><select class="input" id="am-role" name="role"><option value="viewer">Viewer: sees everything, comments</option><option value="contributor">Contributor: also sends deliveries on their lane</option></select></div>
 <div><label class="lbl" for="am-lane">Their lane</label><select class="input" id="am-lane" name="lane"><option value="">—</option>${lanes.map((p) => html`<option value="${p.id}">${p.name}</option>`)}</select></div>
-<p class="full muted small">Yondr staff sign in with their Google account. People outside Yondr (a personal Gmail, say) are guests: they type their email address at ${location.origin}/signin.</p>
 <div class="full row end"><button type="submit" class="btn primary">Give access</button></div></form></section>
 <section aria-labelledby="m-email" class="card"><h2 class="h2" id="m-email">Guest sign-in</h2>
 <p>Guests sign in at <b>${location.origin}/signin</b> by typing their email address${d.email_confirmation ? html`, then opening the link we email them (email: ${transport})` : ''}. Yondr addresses always use Google.</p>
-${d.email_confirmation ? '' : html`<p class="alert warn">${icon('alert')}<span><b>Your choice:</b> there’s no email check, so anyone who knows a guest’s email address can view and comment as them (never edit). Each guest sign-in is in History and in your Inbox; sign out a device or remove the guest here.</span></p>`}
-<p class="muted small">A guest’s browser stays signed in while they use it; it signs out after ${d.idle_days} days without a visit, or when you sign it out below.</p>
+${d.email_confirmation ? '' : html`<p class="alert warn">${icon('alert')}<span><b>No email check:</b> anyone who knows a guest’s address can sign in as them (view, comment, move items not in progress). Every sign-in is in History and your Inbox.</span></p>`}
 <label class="check"><input type="checkbox" id="m-confirm" ${d.email_confirmation ? 'checked' : ''}> Ask guests to confirm their email with a one-time link (needs email sending; ${transport})</label></section>
 <section aria-labelledby="m-devices"><h2 class="h2" id="m-devices">Guest devices</h2>
 ${d.devices.length ? html`<ul class="plain devices">${d.devices.map((x) => html`<li class="${x.active ? '' : 'muted'}"><b>${nameOf(x.email)}</b> · ${x.device || 'a browser'} · signed in ${ago(x.created_at)}${x.last_seen_at ? `, last seen ${ago(x.last_seen_at)}` : ''}${x.active ? html` <button type="button" class="btn sm danger" data-revoke="${x.id}">Sign out this device</button>` : html` · ${x.revoked_at ? 'signed out' : 'expired'}`}</li>`)}</ul>` : html`<p class="muted">No guest has signed in yet.</p>`}
@@ -242,7 +257,7 @@ async function refreshMe() { try { state.me = await api('me'); } catch { /* keep
 // ---------------------------------------------------------------- Settings (Editor): calendar, people, key dates, import
 export function settingsView(main) {
   const s = state.data.settings;
-  render(main, html`${pageHead('Settings', 'Calendar, people and key dates', 'Changes here recalculate the schedule. Each is kept in History.')}
+  render(main, html`${pageHead('Settings', 'Calendar, people and key dates', '')}
 <section class="card" aria-labelledby="st-cal"><h2 class="h2" id="st-cal">Calendar</h2>
 <form id="st-holidays" novalidate><label class="lbl" for="st-h">Office closed (holidays, comma-separated dates)</label><textarea class="input" id="st-h" name="holidays" rows="2">${(s.holidays || []).join(', ')}</textarea>
 <label class="lbl" for="st-f">Working days to flag (date and name, one per line)</label><textarea class="input" id="st-f" name="flagged" rows="2">${(s.flagged || []).map((f) => `${f.date} ${f.name}`).join('\n')}</textarea>
@@ -255,10 +270,9 @@ ${state.data.people.map((p) => html`<form class="person-form grid3" data-person=
 <div><label class="lbl" for="pp-s-${p.id}">Start date</label><input class="input" type="date" id="pp-s-${p.id}" name="start" value="${p.start || ''}"></div>
 <div><label class="lbl" for="pp-p-${p.id}">Plans from</label><input class="input" type="date" id="pp-p-${p.id}" name="plan_from" value="${p.plan_from || ''}"></div>
 <div class="end-self"><label class="check"><input type="checkbox" name="start_is_estimate" ${p.start_is_estimate ? 'checked' : ''}> Start is an estimate</label></div>
-<div class="full"><label class="lbl" for="pp-o-${p.id}">Time off <span class="muted">(dates or ranges, comma-separated, e.g. 2026-12-21 to 2026-12-23)</span></label><textarea class="input" id="pp-o-${p.id}" name="time_off" rows="1">${offRuns(p.time_off, state.cal).map((r) => (r.from === r.to ? r.from : `${r.from} to ${r.to}`)).join(', ')}</textarea></div>
-<p class="full muted small">${p.start ? 'Changing the start moves their onboarding and every earliest start in their lane by the same number of working days.' : 'Their queue is planned from “Plans from”.'} No work is planned on their time off (office holidays are in the Calendar).</p>
+<div class="full"><label class="lbl" for="pp-o-${p.id}">Time off <span class="muted">(e.g. 2026-12-21 to 2026-12-23)</span></label><textarea class="input" id="pp-o-${p.id}" name="time_off" rows="1">${offRuns(p.time_off, state.cal).map((r) => (r.from === r.to ? r.from : `${r.from} to ${r.to}`)).join(', ')}</textarea></div>
 <div class="full ripple-box" aria-live="polite"></div><div class="full row end"><button type="submit" class="btn">Save ${p.name}</button></div></form>`)}</section>
-<section class="card" aria-labelledby="st-groups"><h2 class="h2" id="st-groups">Timeline groups</h2><p class="muted small">The order of the groups on the Timeline, Today, CSV and print.</p>
+<section class="card" aria-labelledby="st-groups"><h2 class="h2" id="st-groups">Timeline groups</h2>
 <ol class="plain group-order">${state.data.sections.map((x, i, all) => html`<li data-section="${x.key}"><span>${x.title}</span> <button type="button" class="btn sm" data-sec-move="${x.key}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${x.title} up">${icon('up', 16)}</button> <button type="button" class="btn sm" data-sec-move="${x.key}" data-dir="1" ${i === all.length - 1 ? 'disabled' : ''} aria-label="Move ${x.title} down">${icon('down', 16)}</button></li>`)}</ol></section>
 <section class="card" aria-labelledby="st-kd"><h2 class="h2" id="st-kd">Key dates</h2>
 <ul class="plain">${state.data.milestones.map((m) => html`<li>${fmtDay(m.date)}${m.end ? `–${fmt(m.end)}` : ''} · <b>${m.name}</b>${m.soft ? ' (estimate)' : ''} <button type="button" class="link sm" data-ms-del="${m.id}">Remove</button></li>`)}</ul>
@@ -271,10 +285,10 @@ ${state.data.people.map((p) => html`<form class="person-form grid3" data-person=
 <div class="full row end"><button type="submit" class="btn">Add, then edit</button></div></form>
 </section>
 <section class="card" aria-labelledby="st-plan"><h2 class="h2" id="st-plan">Baseline and hidden views</h2>
-<p>${state.data.settings.baseline ? html`Baseline: the plan agreed on <b>${fmtDay(state.data.settings.baseline.at.slice(0, 10))}</b>. A final date later than it shows as “behind baseline”.` : 'No baseline yet: nothing shows as behind.'}</p>
+<p>${state.data.settings.baseline ? html`Baseline: <b>${fmtDay(state.data.settings.baseline.at.slice(0, 10))}</b>` : 'No baseline yet.'}</p>
 <div class="row"><button type="button" class="btn" data-set-baseline>Set today’s plan as the baseline</button></div>
 <label class="check st-toggle"><input type="checkbox" id="st-requested" ${state.data.settings.show_requested === true ? 'checked' : ''}> Show Requested vs planned (only you see it)</label></section>
-<section class="card" aria-labelledby="st-imp"><h2 class="h2" id="st-imp">Import a seed</h2><p class="muted small">A schedule seed file (JSON). Importing is safe to repeat: rows that already exist are left as they are.</p>
+<section class="card" aria-labelledby="st-imp"><h2 class="h2" id="st-imp">Import a seed</h2><p class="muted small">JSON. Safe to repeat.</p>
 <form id="st-import" class="row" novalidate><input class="input" type="file" id="imp-f" name="file" accept="application/json,.json" aria-label="Seed file"><button type="submit" class="btn">Import</button></form></section>
 <p><a class="btn" href="/api/export.csv" download>${icon('download')} Download CSV</a></p>`);
 
@@ -373,7 +387,7 @@ export function reorderDialog(personId) {
   const scen = !!state.scenario;
   const d = dialog({
     title: `Reorder ${personName(personId)}’s queue`, wide: true,
-    body: html`<p class="muted">The top item gets each half-day first. Drag the rows, or use the arrow buttons. The ripple shows which dates move before you save.</p>
+    body: html`<p class="muted">Top item first.</p>
 <ol class="reorder" aria-label="Queue, highest priority first"></ol><div class="ripple-box" aria-live="polite"></div>
 <div class="dlg-foot"><button type="button" class="btn" data-reset>Reset</button><button type="button" class="btn primary" data-save>${scen ? 'Add to what-if' : 'Save new order'}</button></div>`,
   });

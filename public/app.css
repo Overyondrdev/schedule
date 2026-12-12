@@ -459,3 +459,118 @@ button.chip.quiet:hover { border-color: var(--sub); color: var(--ink); }
 /* Headings focused by script (page and panel titles, for screen readers) show no ring; keyboard focus still does. */
 h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 .group-order li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--hair); } .group-order li > span { flex: 1; min-width: 0; }
+
+/* ---------------------------------------------------------------- moving items (public/js/drag.js) */
+.gt[data-movable] .bar:not(.ghost):not(.land) { cursor: grab; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.gt[data-movable]:focus-visible { outline: 2.5px solid var(--focus); outline-offset: -3px; border-radius: 6px; }
+body.is-moving, body.is-moving .gt[data-movable] .bar { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.gr.drag-src .gt > .bar:not(.ghost):not(.land) { opacity: .25; }
+.gr.drag-src .gt > .due { visibility: hidden; }
+.gt.held .bar:not(.ghost) { box-shadow: 0 0 0 2px var(--focus); }
+.drag-ghost { position: absolute; inset: 0; pointer-events: none; z-index: 4; transition: transform .08s var(--ease); }
+.gscroll.rm .drag-ghost { transition: none; }
+.drag-ghost .bar { opacity: .9; box-shadow: 0 6px 16px -6px rgb(28 48 11 / .55), inset 0 0 0 1.5px var(--finb); }
+.bar.land { z-index: 3; background: transparent; box-shadow: none; border: 2px dashed var(--focus); pointer-events: none; }
+.bar.ghost { z-index: 5; background: light-dark(rgb(28 48 11 / .07), rgb(218 255 107 / .08)); box-shadow: none; border: 2px dashed var(--head); top: 10px; height: 26px; pointer-events: none; }
+.drag-tip { position: absolute; bottom: calc(100% - 8px); z-index: 6; pointer-events: none; white-space: nowrap; font-size: 12.5px; font-weight: 600;
+  padding: 4px 9px; border-radius: 8px; background: var(--head); color: var(--surface); box-shadow: var(--shadow); }
+.gr.drop-before { box-shadow: inset 0 3px 0 var(--focus); }
+.gr.drop-after { box-shadow: inset 0 -3px 0 var(--focus); }
+.gr.drop-no { box-shadow: inset 0 0 0 2px var(--danger); }
+.move-help { margin: 8px 0 10px; max-width: 80ch; }
+.chip.req { border-style: dashed; }
+.move-dlg .mv-what { margin: 4px 0 10px; padding-left: 18px; }
+.move-dlg .mv-what li { margin: 3px 0; }
+.mv-land { margin: 8px 0; }
+.mv-notice { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+.mv-confirm .mv-q { display: flex; gap: 8px; align-items: center; font-size: 17px; margin: 4px 0 8px; color: var(--head); }
+.mv-req { margin: 12px 0; padding: 10px 12px; border: 1.5px dashed var(--sub); border-radius: 10px; }
+.mv-req p { margin: 0 0 8px; }
+.mp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.mp-k { font-weight: 700; min-width: 56px; }
+.mp-v { flex: 1 1 160px; text-align: center; font-variant-numeric: tabular-nums; }
+.key .sw.s-ghost, .sw.s-ghost { border: 2px dashed var(--head); background: transparent; }
+@media (max-width: 640px) {
+  .drag-tip { font-size: 12px; white-space: normal; max-width: 70vw; }
+  .mp-row { display: grid; grid-template-columns: 1fr 1fr; }
+  .mp-row .mp-k { order: 0; grid-column: 1 / -1; }
+  .mp-row .mp-v { order: 1; grid-column: 1 / -1; text-align: left; }
+  .mp-row .btn { order: 2; justify-content: center; }
+}
+@media print { .move-help, .drag-ghost, .drag-tip, .bar.ghost, .bar.land { display: none; } }
+/* Grab an item straight from the timeline (owner, 12 Dec 2026): its bars or its name; a grip shows on hover and focus. */
+.gl.gl-move { cursor: grab; position: sticky; -webkit-touch-callout: none; }
+.gl.gl-move .gl-btn { cursor: grab; user-select: none; -webkit-user-select: none; }
+.grip-h { position: absolute; left: -2px; top: 50%; transform: translateY(-50%); color: var(--head); opacity: 0; transition: opacity .12s var(--ease); pointer-events: none; display: flex; }
+.gr:hover .grip-h, .gr:focus-within .grip-h, .gr.held .grip-h, .gr.drag-src .grip-h { opacity: 1; }
+.gr:hover .gt[data-movable] > .bar:not(.ghost):not(.land) { filter: brightness(1.03); }
+.gr.drag-src .gl { box-shadow: inset 4px 0 0 var(--focus); }
+.lane-menu { position: relative; }
+.lane-menu summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; color: var(--sub); }
+.lane-menu summary::-webkit-details-marker { display: none; }
+.lane-menu summary:hover, .lane-menu[open] summary { background: var(--mist); color: var(--head); }
+.lane-menu summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.lane-menu-pop { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; padding: 8px 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; box-shadow: var(--shadow); white-space: nowrap; text-transform: none; letter-spacing: 0; font-weight: 500; }
+@media (prefers-reduced-motion: reduce) { .grip-h { transition: none; } }
+@media (hover: none) { .grip-h { opacity: .55; } }
+@media print { .grip-h, .lane-menu { display: none; } }
+.gr.ph:has(.lane-menu[open]) .gl { z-index: 30; overflow: visible; }
+/* The reflow while reordering: bars that would move fade; dashed outlines show where the engine would put them. */
+.gr.reflow .gt > .bar:not(.land):not(.ghost) { opacity: .3; }
+.bar.land.reflow-bar { border-color: var(--head); background: light-dark(rgb(28 48 11 / .06), rgb(218 255 107 / .07)); animation: reflow-in .16s var(--ease); }
+@keyframes reflow-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .bar.land.reflow-bar { animation: none; } }
+.gr:hover .gl.gl-move, .gr:focus-within .gl.gl-move, .gr.drag-src .gl.gl-move { background: var(--wash); }
+.gr.reflow .gt > .due { visibility: hidden; }
+
+/* ---------------------------------------------------------------- the move's impact summary (public/js/impact.js) */
+:root { --gain-bg: light-dark(#F2F9EA, #172211); --affect-bg: light-dark(#FFF8E6, #262010); }
+.impact { display: grid; gap: 10px; }
+.impact p { margin: 0; }
+.imp-did { color: var(--sub); font-size: 13px; }
+.imp-head { font-size: 17px; font-weight: 700; line-height: 1.35; color: var(--head); }
+.imp-head.tone-sooner { color: var(--ok); }
+.imp-head.tone-later { color: var(--warn); }
+.imp-head.tone-unscheduled { color: var(--danger); }
+.imp-why { color: var(--ink); font-size: 14px; padding-left: 10px; border-left: 2px solid var(--rule); }
+.imp-only { font-weight: 600; color: var(--sub); }
+.imp-cols { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 10px; }
+.imp-box { padding: 10px 12px; border-radius: 10px; border-left: 3px solid; font-size: 14px; }
+.imp-box.gain { background: var(--gain-bg); border-left-color: var(--ok); }
+.imp-box.affect { background: var(--affect-bg); border-left-color: var(--warn); }
+.imp-h { margin: 0 0 6px; font-size: 13px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.imp-box.gain .imp-h { color: var(--ok); }
+.imp-box.affect .imp-h { color: var(--warn); }
+.imp-list { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.imp-sub { list-style: none; margin: 4px 0 0; padding: 0 0 0 10px; display: grid; gap: 3px; font-size: 13.5px; }
+.imp-sub li { display: block; }
+.imp-sub li .imp-d { display: block; }
+.imp-all .imp-sub li .imp-d { display: inline; margin-left: 6px; }
+.imp-name { font-weight: 600; }
+.imp-d { color: var(--sub); font-variant-numeric: tabular-nums; }
+.imp-lane { margin: 6px 0 0; font-size: 12px; font-weight: 700; color: var(--sub); letter-spacing: .04em; text-transform: uppercase; }
+.imp-net { padding-top: 8px; border-top: 1px solid var(--hair); font-weight: 600; font-size: 14px; }
+.imp-all summary { cursor: pointer; font-weight: 600; font-size: 14px; color: var(--head); }
+.imp-all summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; border-radius: 4px; }
+.imp-all[open] { padding-bottom: 4px; }
+.impact + .muted.small { margin-top: 12px; }
+.pill.sm { height: 18px; padding: 0 7px; font-size: 11px; }
+.impact.compact .imp-head { font-size: 15.5px; }
+@media (max-width: 640px) { .imp-head { font-size: 16px; } .imp-cols { grid-template-columns: 1fr; } }
+
+/* ---------------------------------------------------------------- the brief tour (public/js/tour.js) */
+.tour-btn { font: 700 16px/1 var(--font-text, inherit); }
+.tour { position: fixed; z-index: 2147483647; width: min(340px, calc(100vw - 32px)); padding: 12px 14px; border-radius: 12px; background: var(--head); color: var(--surface);
+  box-shadow: var(--shadow); animation: tour-in .18s var(--ease); }
+.tour.bottom { left: 16px; right: 16px; bottom: 16px; width: auto; }
+.tour p { margin: 0; }
+.tour-step { font-size: 12px; opacity: .8; font-variant-numeric: tabular-nums; }
+.tour-text { margin: 4px 0 10px !important; font-size: 15px; font-weight: 600; line-height: 1.35; }
+.tour-foot { display: flex; justify-content: flex-end; align-items: center; gap: 12px; }
+.tour .link { color: var(--surface); }
+.tour .btn.primary { background: var(--surface); color: var(--head); border-color: var(--surface); }
+.tour .btn:focus-visible, .tour .link:focus-visible { outline: 3px solid var(--lichen); outline-offset: 2px; }
+.tour-target { outline: 3px solid var(--focus); outline-offset: 3px; border-radius: 6px; z-index: 6; }
+@keyframes tour-in { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .tour { animation: none; } }
+@media print { .tour, .tour-btn { display: none; } }

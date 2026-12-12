@@ -80,6 +80,8 @@ test('reordering a lane previews the ripple, then saves (keyboard only)', async 
   const page = await pageAs(browser, P.owner);
   await page.goto('/');
   await settle(page);
+  // The dialog is the accessible alternative under the lane's menu (items are dragged straight on the timeline).
+  await page.locator('.ph .lane-menu summary').first().click();
   await page.locator('[data-reorder="tess"]').click();
   const dlg = page.locator('dialog.dlg');
   await expect(dlg.locator('.ripple')).toContainText('No dates move');

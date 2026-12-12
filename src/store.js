@@ -17,7 +17,8 @@ export function taskFromRow(r, deps = []) {
     : { round1: num(r.effort_r1) || 0, round2: num(r.effort_r2) || 0, final: num(r.effort_final) || 0 };
   return {
     id: r.id, name: r.name, owner: r.owner, kind: r.kind, section: r.section, note: r.note || '', effort,
-    priority: num(r.priority), earliest_start: r.earliest_start || null, requested_date: r.requested_date || null,
+    priority: num(r.priority), earliest_start: r.earliest_start || null, earliest_start_half: r.earliest_start_half ? 1 : 0,
+    resume_from: r.resume_from || null, resume_half: r.resume_half ? 1 : 0, requested_date: r.requested_date || null,
     high_end_extra_days: num(r.high_end_extra_days), review_every_days: num(r.review_every_days),
     in_progress: r.current_phase ? { current_phase: r.current_phase, ready_from: r.ready_from } : null,
     feedback_history: parseJson(r.feedback_history, []),

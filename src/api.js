@@ -2,8 +2,10 @@
 //   Editor (OWNER_EMAILS)  changes the schedule: tasks, priorities, actuals, people, calendar, milestones, V2, open
 //                          items, members and guest links. Every change re-runs the engine (src/store.js commit()).
 //   Contributor            on their own lane: proposes "delivered" (the Editor confirms with one click) and attaches a
-//                          file or link to a round. Never changes dates or plan data.
+//                          file or link to a round.
 //   Viewer                 sees everything and comments.
+// Moving items on the timeline (src/moves.js, owner 12 Dec 2026): everyone with access moves items that aren't in
+// progress; an in-progress item is moved by the Editor (second confirmation) or by the Editor's approval of a request.
 // Everyone comments (src/comments.js). History of access changes is for Editors only.
 import { isIso, PHASES } from '../public/js/engine.js';
 import { commentsRoute } from './comments.js';
@@ -13,7 +15,9 @@ import { membersRoute, membersForUser } from './members.js';
 import { notifyEditors, notifyPeople } from './inbox.js';
 import { commit, currentPlan, importStatements, loadAll, record } from './store.js';
 import { newId, nowIso, parseJson, sha256Hex, str } from './util.js';
+import { today } from './clock.js';
 import { uploadFile } from './files.js';
+import { movesRoute, pendingMoves } from './moves.js';
 
 const requireEditor = (user) => { if (!user.editor) throw forbidden(); };
 const KINDS = new Set(['asset', 'manual', 'window', 'external', 'onboarding']);
@@ -112,9 +116,12 @@ function taskPatch(body, existing, data) {
     if (n != null && (!Number.isInteger(n) || n < 1 || n > 999)) throw bad('Priority is a whole number from 1.');
     set('priority', n, 'Priority', e.priority);
   }
-  for (const [k, label] of [['earliest_start', 'Earliest start'], ['requested_date', 'Requested date'], ['final', 'Final date'], ['fixed_start', 'Start']]) {
+  for (const [k, label] of [['earliest_start', 'Earliest start'], ['requested_date', 'Requested date'], ['final', 'Final date'], ['fixed_start', 'Start'], ['resume_from', 'Remaining work starts no earlier than']]) {
     if (k in body) set(k, date(body[k], label), label, k === 'fixed_start' ? e.fixed && e.fixed.start : e[k]);
   }
+  // Half-days from moving items (public/js/moves.js): a date set in the form starts in the morning unless it says so.
+  if ('earliest_start' in body) set('earliest_start_half', body.earliest_start && body.earliest_start_half ? 1 : 0, 'Earliest start in the afternoon', e.earliest_start_half ? 1 : 0);
+  if ('resume_from' in body) set('resume_half', body.resume_from && body.resume_half ? 1 : 0, 'Resumes in the afternoon', e.resume_half ? 1 : 0);
   if ('fixed_days' in body) set('fixed_days', halfDays(body.fixed_days, 'Days', { max: 260 }), 'Days', e.fixed && e.fixed.days);
   if ('high_end_extra_days' in body) set('high_end_extra_days', halfDays(body.high_end_extra_days, 'High-end extra days', { max: 60 }), 'High-end extra days', e.high_end_extra_days);
   if ('review_every_days' in body) {
@@ -214,7 +221,7 @@ export async function handleApi(request, env, path, user) {
     const { plan } = await currentPlan(env, data);
     const counts = (await env.DB.prepare(`SELECT target_type, target_id, COUNT(*) AS n, SUM(CASE WHEN resolved_at IS NULL THEN 1 ELSE 0 END) AS open
       FROM comments WHERE parent_id IS NULL AND removed_at IS NULL GROUP BY target_type, target_id`).all()).results;
-    return json(forViewer({ ...data, plan, comment_counts: counts }, user));
+    return json(forViewer({ ...data, plan, comment_counts: counts, move_requests: await pendingMoves(env), today: today() }, user));
   }
 
   // ---- the baseline: the plan everyone agreed to. "Behind" is only ever measured against it (owner, 11 Dec 2026).
@@ -576,7 +583,7 @@ export async function handleApi(request, env, path, user) {
     });
   }
 
-  const routed = (await commentsRoute(request, env, path, user)) || (await membersRoute(request, env, path, user));
+  const routed = (await movesRoute(request, env, path, user)) || (await commentsRoute(request, env, path, user)) || (await membersRoute(request, env, path, user));
   if (routed) return routed;
   return json({ error: 'Not found' }, 404);
 }
