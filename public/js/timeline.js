@@ -1,7 +1,8 @@
 // The timeline: a Gantt chart drawn like the reference page (percentage positions on a Mon–Fri grid; weekends take no
 // space, office closures are hatched). Every date comes from the data and the engine's plan.
-import { addDays, gridIndex, mondayOf, v2Reviews } from './engine.js';
-import { behind, commentCount, fmt, fmtDay, html, isEditor, offRuns, personName, raw, shownPlan, state, wd } from './core.js';
+import { addDays, computePlan, gridIndex, mondayOf, v2Reviews } from './engine.js';
+import { behind, baseModel, commentCount, fmt, fmtDay, html, isEditor, itemStates, nameOf, offRuns, personName, raw, shownPlan, state, wd } from './core.js';
+import { applyPatches, resolveMove } from './moves.js';
 
 const ORIGIN = '2026-11-30';
 export const ZOOM = { compact: 16, standard: 24, wide: 36 };
@@ -41,7 +42,27 @@ function bar(cls, start, len, slots, title, extra = '') {
   return html`<span class="bar ${cls}${extra}" data-l="${pc(start)}" data-w="calc(${pc(len)} - 2px)" title="${title}"></span>`;
 }
 
-function taskRow(task, plan, before, slots) {
+/** Pending move requests as ghost bars: where each item would go if the owner approves (recalculated now). */
+function requestGhosts() {
+  const out = new Map();
+  for (const r of (state.data && state.data.move_requests) || []) {
+    try {
+      const res = resolveMove(r.move, { tasks: state.data.tasks, plan: state.plan, cal: state.cal, actuals: state.data.actuals });
+      const plan = computePlan(applyPatches(baseModel(), res.patches));
+      const p = plan.tasks[r.task_id];
+      const now = state.plan.tasks[r.task_id] || {};
+      const key = (x) => `${x.date}|${x.off}|${x.len}`;
+      const had = new Set([...(now.segments || []).map(key), ...(now.feedback || []).map((d) => key({ date: d, off: 0, len: 1 }))]);
+      // Only what would change: the bars and feedback days that aren't where they are now.
+      if (p) out.set(r.task_id, { req: r, segments: [...(p.segments || []).filter((x) => x.type !== 'rng'), ...(p.feedback || []).map((d) => ({ date: d, off: 0, len: 1 }))].filter((x) => !had.has(key(x))) });
+    } catch { /* the queue changed since; the owner sees it in Questions */ }
+  }
+  return out;
+}
+
+const MOVABLE = new Set(['asset', 'manual', 'window', 'external']);
+
+function taskRow(task, plan, before, slots, ghosts, states) {
   const p = plan.tasks[task.id];
   let bars = '';
   let start = 1e9;
@@ -54,6 +75,14 @@ function taskRow(task, plan, before, slots) {
   for (const s of task.done_segments || []) add(s.date, s.off, s.len, 'done');
   for (const s of (p && p.segments) || []) add(s.date, s.off, s.len, s.type);
   for (const d of (p && p.feedback) || []) add(d, 0, 1, 'fb');
+  const ghost = ghosts && ghosts.get(task.id);
+  if (ghost) {
+    for (const g of ghost.segments) {
+      const x = gridIndex(g.date, ORIGIN) + g.off;
+      end = Math.max(end, x + g.len); // the label goes after the ghost
+      bars += bar('ghost', x, g.len, slots, `Move requested by ${nameOf(ghost.req.by_email)}: ${ghost.req.summary}. Waits for the owner.`);
+    }
+  }
   const label = dueLabel(task, p);
   const pc = (v) => `${((v / slots) * 100).toFixed(3)}%`;
   let due = '';
@@ -66,11 +95,13 @@ function taskRow(task, plan, before, slots) {
   const cc = commentCount('task', task.id);
   const proposals = state.data.actuals.filter((a) => a.task_id === task.id && a.status === 'proposed').length;
   const slip = behind(task.id, plan);
-  return html`<div class="gr${moved ? ' moved' : ''}" data-task="${task.id}">
+  const st = states ? states[task.id] : null;
+  const movable = MOVABLE.has(task.kind) && st && st !== 'done' && ((p && (p.segments || []).length) || task.kind === 'asset');
+  return html`<div class="gr${moved ? ' moved' : ''}" data-task="${task.id}" data-lane="${task.section}" data-kind="${task.kind}" data-state="${st || ''}">
 <div class="gl"><button type="button" class="gl-btn" data-open="${task.id}">${task.name}${moved && delta != null ? html` <span class="delta ${delta > 0 ? 'later' : 'earlier'}">${delta > 0 ? '+' : '−'}${wd(delta)}</span>` : ''}</button>
-<small>${task.note}${slip ? html` <span class="chip quiet" title="Planned final ${fmt(p.final)}; the baseline said ${fmt(state.data.settings.baseline.finals[task.id])}">${wd(slip)} behind baseline</span>` : ''}${p && p.status === 'unscheduled' ? html` <span class="chip quiet">Not scheduled yet</span>` : ''}</small>
+<small>${task.note}${slip ? html` <span class="chip quiet" title="Planned final ${fmt(p.final)}; the baseline said ${fmt(state.data.settings.baseline.finals[task.id])}">${wd(slip)} behind baseline</span>` : ''}${p && p.status === 'unscheduled' ? html` <span class="chip quiet">Not scheduled yet</span>` : ''}${ghost ? html` <span class="chip quiet req" title="${ghost.req.summary}">Move requested</span>` : ''}</small>
 ${cc.open || proposals ? html`<span class="gl-badges">${cc.open ? html`<span class="badge" title="${cc.open} open ${cc.open === 1 ? 'question' : 'questions'}">${raw('<svg class="i" width="12" height="12" viewBox="0 0 24 24" aria-hidden="true"><use href="#i-chat"/></svg>')}${cc.open}</span>` : ''}${proposals && isEditor() ? html`<span class="badge" title="Delivery to confirm">To confirm</span>` : ''}</span>` : ''}</div>
-<div class="gt" data-open="${task.id}">${raw(bars)}${due}</div></div>`;
+<div class="gt" data-open="${task.id}"${movable ? raw(` data-movable="1" tabindex="0" role="button" aria-roledescription="movable item" aria-describedby="move-hint" aria-label="${html`${task.name}`}${st === 'in_progress' ? ', in progress' : ''}"`) : ''}>${raw(bars)}${due}</div></div>`;
 }
 
 /** Key dates row and the overlay (today, milestones, office closed, flagged days). */
@@ -134,6 +165,8 @@ export function ganttMarkup({ zoom = 'standard', before = null } = {}) {
   const kd = keyDates(data, slots, today, px);
   const over = (plan.warnings || []).filter((x) => x.type === 'overbooked');
   let rows = '';
+  const ghosts = requestGhosts();
+  const states = itemStates();
   for (const s of data.sections) {
     const list = rowsOf(s, data);
     if (!list.length) continue;
@@ -145,14 +178,14 @@ export function ganttMarkup({ zoom = 'standard', before = null } = {}) {
 ${away.map((r) => html`<span class="chip quiet away" title="No work is planned for ${lane.name} on these days">Away ${r.from === r.to ? fmt(r.from) : `${fmt(r.from)}–${fmt(r.to)}`}</span>`)}
 ${isEditor() ? ob.map((o) => html`<button type="button" class="chip quiet cap" data-capacity="${s.key}" title="${o.demand} days of work planned for ${o.available} working days. Click for the weeks.">Over capacity ${fmt(o.from)}–${fmt(o.to)}</button>`) : ''}
 ${queue && isEditor() ? html`<button type="button" class="btn sm" data-reorder="${s.key}">Reorder queue</button>` : ''}</div><div class="gt"></div></div>`;
-    for (const t of list) rows += taskRow(t, plan, before, slots);
+    for (const t of list) rows += taskRow(t, plan, before, slots, ghosts, states);
   }
   const ov = `<div class="ov" aria-hidden="true">${kd.over}</div>`;
   return frame({
     label: 'Timeline, scrolls sideways', minw: `${labelW + weeks * 5 * px}px`,
     head: `<div class="gr ghead"><div class="gl">Asset</div><div class="gt">${head}</div></div>
 <div class="gr evrow lines${kd.lines}"><div class="gl">Key dates</div><div class="gt">${kd.pills}</div></div>${ov}`,
-    body: `${rows}${ov}`,
+    body: `${rows}${ov}`, slots,
   });
 }
 
@@ -161,9 +194,9 @@ ${queue && isEditor() ? html`<button type="button" class="btn sm" data-reorder="
  * can stick under the app header while the page scrolls down (owner, 11 Dec 2026). Both parts have the same width and
  * the header follows the rows' sideways scroll (linkFrames), so the dates stay over their columns.
  */
-function frame({ label, minw, head, body }) {
+function frame({ label, minw, head, body, slots = null }) {
   return html`<div class="gframe"><div class="ghwrap" data-layout-ignore><div class="gantt gh" data-minw="${minw}">${raw(head)}</div></div>
-<div class="gscroll" tabindex="0" role="region" aria-label="${label}"><div class="gantt" data-minw="${minw}">${raw(body)}</div></div></div>`;
+<div class="gscroll" tabindex="0" role="region" aria-label="${label}"><div class="gantt"${slots ? raw(` data-slots="${slots}"`) : ''} data-minw="${minw}">${raw(body)}</div></div></div>`;
 }
 
 /**
@@ -222,7 +255,8 @@ export const legend = () => html`<div class="key">
 <ul class="other" aria-label="Other marks">
 <li><i class="sw s-done"></i>Already delivered</li><li><i class="sw s-rng"></i>May run this long (high end of estimate)</li>
 <li><i class="sw s-ext"></i>Waiting on someone outside the team</li><li><i class="sw s-onb"></i>Onboarding, no deliverable</li>
-<li><i class="sw s-win"></i>Target window, no fixed schedule</li><li><i class="sw s-buf"></i>Buffer day</li></ul></div>`;
+<li><i class="sw s-win"></i>Target window, no fixed schedule</li><li><i class="sw s-buf"></i>Buffer day</li>
+<li><i class="sw s-ghost"></i>Move requested, waits for the owner</li></ul></div>`;
 
 // ---------------------------------------------------------------- website V2 (its own timeline)
 export function v2Markup() {

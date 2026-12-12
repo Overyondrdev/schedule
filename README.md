@@ -2,8 +2,8 @@
 
 The brand-asset delivery schedule as a live tool, at **https://schedule.overyondrdev.com** (private to four people).
 Every date comes from the data and a scheduling engine. When a round is delivered, feedback comes back late or a
-priority changes, the plan recalculates, and the change is kept in History. The VP of Brand edits; the others view,
-comment and ask questions on any item.
+priority changes, the plan recalculates, and the change is kept in History. The VP of Brand edits; everyone with access
+can move items that aren't in progress on the timeline, and comment and ask questions on any item.
 
 One Cloudflare Worker (`yondr-schedule`), D1 `yondr-schedule`, private R2 `yondr-schedule` (files attached to rounds),
 the Yondr Google sign-in for staff and an email sign-in for guests. Staging twin: https://staging-schedule.overyondrdev.com.
@@ -21,6 +21,43 @@ Platform rules: the [overyondrdev.com Handbook](https://github.com/Overyondrdev/
 | **Questions** (`/questions`) | The owner's inbox: every unresolved comment (with **Adjust this item**) and personal notifications (mentions, replies, proposals, new guest devices). No pre-filled "open items" (owner: "this is day 1 and everything is up for debate"). |
 | **History** (`/history`) | Every change: who, what, when, and the dates it moved. Access changes (members, guest sign-ins, devices) are for the Editor only. |
 | **Members**, **Settings** | Editor only: who has access and their role, guest devices; the calendar (holidays, flagged days), people and lanes (incl. each person's **time off**), the order of the timeline groups, key dates, new items, the baseline, "Show Requested vs planned", seed import, CSV. |
+
+**Moving items** (owner, 12 Dec 2026: "make the items on the schedule drag and droppable"; `public/js/moves.js` holds
+the rules, shared by the Worker, which enforces them, and the browser):
+
+- **How**: drag a bar sideways to move it in half-day steps on the timeline's Mon–Fri grid, or up and down within a
+  person's lane to change its place in the queue. On a touch screen, press and hold a bar (about half a second), then
+  drag; a quick swipe still scrolls. With the keyboard, focus a bar (Tab), press **M**, then ←/→ (half a day; Shift: a
+  week), ↑/↓ (the queue), Enter to preview, Escape to cancel. Or **Move…** in the item's detail panel (buttons; the way
+  on a phone). While dragging, a ghost follows the pointer, a dashed outline shows where the engine will really put it,
+  and a tip says the new date.
+- **What a sideways move changes**: for an auto-scheduled asset, the half-day it is dropped on becomes its **earliest
+  start** (`earliest_start` + `earliest_start_half`). If the engine already has the asset mid-way (a round delivered,
+  or a stored current phase), the earliest start no longer applies, so the drop sets "remaining work starts no earlier
+  than" (`resume_from` + `resume_half`) instead. The engine then recalculates everything: dependencies, the queue and
+  time off still apply, so the bar may land later than the drop (the preview says where). A drag never changes a
+  requested date (they are hidden and don't drive the plan). A row scheduled by hand (manual, target window, waiting
+  on others) shifts all its bars by the dragged half-days, and its final and feedback days by the days its last bar's
+  end moved. Onboarding moves with the person's start date (Settings), never by dragging.
+- **Before anything is saved**, a preview shows the change, where the item lands and the ripple (which final dates move,
+  and by how much). Save or Cancel; Escape cancels.
+- **Who may move what** (the state comes from the data; "today" is US Pacific):
+  - **Delivered** (the final is delivered): nobody.
+  - **In progress**: not delivered, and any of: an update recorded on it (a delivery, feedback, a file or link, or a
+    delivery waiting to be confirmed; declined or withdrawn ones don't count), a stored current phase or delivered
+    segments from the seed, or its first planned bar starts today or earlier.
+  - **Not started**: everything else. **Anyone with access** (Editor, contributors, viewers, the guest) moves it: saved
+    at once, in History under their name with the dates it moved; the owner gets an Inbox note.
+  - **In progress, the Editor**: the preview, then a second "This item is in progress. Move it anyway?" with the impact.
+  - **In progress, anyone else**: the preview, then "Send this move to the owner?": a **move request**, nothing changes.
+    The owner gets an Inbox item (and an email when email is set up) and decides in Questions → Move requests (or the
+    item's panel): **Approve** applies it recalculated at that moment; **Decline** takes an optional note. The asker is
+    told either way and can withdraw it. Pending requests show as a dashed ghost bar and a "Move requested" chip.
+  - **Reassigning** (dragging into another person's lane): the Editor only.
+  - A queue move changes every item whose place changes; if any of them is in progress, the in-progress rule applies.
+- **Stale previews**: every move carries the plan revision it was previewed on. If the plan changed since, the Worker
+  refuses it (409) and the page shows the new preview. Approving a request works the same way.
+- In **what-if** mode a drag adds the move to the what-if instead (nothing saved).
 
 **What-if**: on the timeline, *What-if* lets anyone try edits and reorders on a copy (the engine runs in the
 browser). The timeline marks what would move and by how much, and nothing is saved.
@@ -51,9 +88,12 @@ browser). The timeline marks what would move and by how much, and nothing is sav
 
 | Role | Who | Can |
 | --- | --- | --- |
-| **Editor** | `OWNER_EMAILS` (secret): the VP of Brand | Everything: edit any item, reorder queues, record deliveries and feedback, confirm proposals, calendar, members |
-| **Contributor** | A member with a lane (set in Members) | View and comment; on their own lane, **propose** "delivered" (the Editor confirms with one click) and attach a file or link to a round. Never changes dates or plan data |
-| **Viewer** | Every other member | View everything; comment and ask questions on any item (an asset or one of its rounds or feedback windows, a key date, a V2 phase, an open item) |
+| **Editor** | `OWNER_EMAILS` (secret): the VP of Brand | Everything: edit any item, reorder queues, record deliveries and feedback, confirm proposals, move any item (in progress: confirmed twice), reassign, approve or decline move requests, calendar, members |
+| **Contributor** | A member with a lane (set in Members) | Everything a Viewer can; on their own lane, **propose** "delivered" (the Editor confirms with one click) and attach a file or link to a round |
+| **Viewer** | Every other member (the guest designer too) | View everything; comment and ask questions on any item; **move items that aren't in progress** (drag, keyboard or Move…); ask to move one in progress (a move request) |
+
+Only the Editor edits items, records deliveries and feedback, and changes people, the calendar and members. Moving
+items on the timeline is the one plan change everyone may make (owner, 12 Dec 2026; "Moving items" above).
 
 The Worker enforces roles (`src/api.js`); the page only hides controls. Anyone signed in but not on the list gets
 "You don't have access to this page" (403), Yondr staff included.
@@ -68,7 +108,7 @@ The Worker enforces roles (`src/api.js`); the page only hides controls. Anyone s
     the page says: "This email doesn't have access. Ask Chad's team to add you." Yondr addresses can never use the
     email box; they always use Google. Attempts are rate-limited per network address (10 per 15 minutes).
   - **Trade-off, chosen by the owner** ("this is not that secret of a page"): there is no email check, so **anyone
-    who knows a guest's email address can view and comment as them**. They can never edit. Every guest sign-in is in
+    who knows a guest's email address can view and comment as them**, and (since 12 Dec 2026) move items that aren't in progress like every member; every such move is in History and the owner's Inbox. They can never edit items. Every guest sign-in is in
     History and arrives in the owner's Inbox as a "new device" note. The owner can sign out any device, or remove
     the guest, in Members.
   - The guest's browser gets a cookie for this host only (`__Host-yondr_schedule_guest`: HttpOnly, Secure,
@@ -101,6 +141,9 @@ A port of the handoff's `reference_scheduler.py`, the same module in the Worker 
 - **Actuals beat the plan**: a confirmed delivery, feedback received or feedback late, or a delivered final replaces the
   plan from that point. Late feedback moves that asset by the same amount. Proposals don't count until confirmed.
 - High-end estimates are drawn as a striped "may run this long" range.
+- **Half-day starts** (moving items, 12 Dec 2026): `earliest_start_half` starts an asset in the afternoon of its earliest
+  start; `resume_from` (+ `resume_half`) holds the remaining work of an asset already mid-way until that half-day. Both
+  are absent on rows that were never moved, so the seed's finals are unchanged.
 - **Capacity**: per person and working week, planned work against working days × capacity (from their start date).
   Back-to-back overbooked weeks become one window. With the seed: the VP of Brand is over capacity Dec 14 – Jan 15
   (30.5 days of work for 18 working days). Only the Editor receives it.
@@ -120,7 +163,8 @@ fill its feedback days.
 D1 `yondr-schedule`. The schema is applied by the Worker (`src/schema.js`, `SCHEMA_VERSION` gate), additive only.
 Nothing is hard-deleted: tasks are archived, comments removed (text hidden), members removed, devices revoked.
 Files are never deleted. Tables: settings, members, people, sections, tasks, deps, actuals, files, milestones,
-v2_phases, open_items (no longer shown or imported), plan_cache, history, comments, inbox, signin_links, guest_sessions, signin_requests, imports.
+v2_phases, open_items (no longer shown or imported), plan_cache, history, comments, inbox, signin_links, guest_sessions, signin_requests, imports,
+move_requests (v3; with the tasks columns `earliest_start_half`, `resume_from`, `resume_half`).
 
 **Seed import** (Settings → Import a seed, or `POST /api/import`, Editor only): the handoff's `schedule-seed.json`,
 optionally wrapped as `{ "seed": …, "extras": { "done_segments": {...}, "sections": {...},
@@ -133,7 +177,9 @@ reference scheduler gives the same finals on it.
 
 ## API (all `/api/*`; changes need `X-Yondr-Schedule: 1` and this site's Origin)
 
-`GET me`, `GET schedule` (data + plan + comment counts) · `POST tasks`, `PATCH tasks/<id>` (with optional
+`GET me`, `GET schedule` (data + plan + comment counts + pending move requests + today) · `POST moves` (`{ move, revision,
+confirm_in_progress }`: applied, or a move request; 409 `stale` / `needs_confirm`), `GET moves`, `POST moves/<id>/approve`
+(`{ revision }`) `|decline` (`{ note }`) `|withdraw` · `POST tasks`, `PATCH tasks/<id>` (with optional
 `resolve_comment`), `POST tasks/<id>/archive|restore` · `PUT lanes/<person>/order` · `PATCH people/<id>` (incl. `time_off`: a list of dates) ·
 `POST tasks/<id>/actuals` (delivered / feedback_received / feedback_late / attachment) ·
 `POST actuals/<id>/confirm|decline|withdraw` · `POST tasks/<id>/files?name=` (raw body, ≤ 50 MB), `GET /files/<id>` ·

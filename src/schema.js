@@ -7,7 +7,7 @@
 import { sleep } from './util.js';
 
 // Bump whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever goes up.
-export const SCHEMA_VERSION = 2;
+export const SCHEMA_VERSION = 3;
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
@@ -175,6 +175,15 @@ export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS signin_requests (id INTEGER PRIMARY KEY AUTOINCREMENT, key_hash TEXT NOT NULL, at TEXT NOT NULL)`,
   `CREATE INDEX IF NOT EXISTS signin_requests_key ON signin_requests(key_hash, at)`,
 
+  // Move requests (owner, 12 Dec 2026): a move of an item that is in progress, made by someone other than the Editor,
+  // waits here for the Editor. move: the move as sent ({ type, task, by | owner, order }); preview: the final dates it
+  // would have moved when it was asked (the Editor sees it recalculated). status: pending | approved | declined |
+  // withdrawn. Never deleted.
+  `CREATE TABLE IF NOT EXISTS move_requests (id TEXT PRIMARY KEY, task_id TEXT NOT NULL, move TEXT NOT NULL, summary TEXT NOT NULL,
+    preview TEXT NOT NULL DEFAULT '[]', base_revision INTEGER NOT NULL, by_email TEXT NOT NULL, at TEXT NOT NULL, status TEXT NOT NULL DEFAULT 'pending',
+    decided_by TEXT, decided_at TEXT, note TEXT, history_id INTEGER)`,
+  `CREATE INDEX IF NOT EXISTS move_requests_status ON move_requests(status, task_id)`,
+
   // Seeds already imported (sha-256 of the file), so importing twice is a no-op.
   `CREATE TABLE IF NOT EXISTS imports (hash TEXT PRIMARY KEY, by_email TEXT NOT NULL, at TEXT NOT NULL, summary TEXT NOT NULL)`,
 ];
@@ -183,6 +192,11 @@ export const SCHEMA = [
 export const ADDED_COLUMNS = [
   // v2 (12 Dec 2026): a person's time off, JSON list of dates their lane plans no work (the engine's `time_off`).
   ['people', 'time_off', 'TEXT'],
+  // v3 (12 Dec 2026): moving items in half-days (public/js/moves.js): an afternoon earliest start, and the "remaining
+  // work starts no earlier than" half-day of an item the engine already has mid-way.
+  ['tasks', 'earliest_start_half', 'INTEGER'],
+  ['tasks', 'resume_from', 'TEXT'],
+  ['tasks', 'resume_half', 'INTEGER'],
 ];
 
 async function addMissingColumns(db) {

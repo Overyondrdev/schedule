@@ -9,6 +9,9 @@ import {
   nameOf, personName, raw, render, ROUND, showRequested, shownPlan, state, STATUS, taskById, toast, todayIso, wd,
 } from './core.js';
 import { movedText, preview, rippleMarkup } from './ripple.js';
+import { movePicker, reviewRequest } from './drag.js';
+import { itemStates } from './core.js';
+import { halfLabel } from './moves.js';
 
 let current = null; // { d: dialog, type, id }
 
@@ -122,9 +125,26 @@ ${t.note ? html`<p class="note-text">${t.note}</p>` : ''}
 ${dep.length ? html`<h3 class="h3">Depends on</h3><ul class="plain">${dep}</ul>` : ''}
 ${dependants.length ? html`<h3 class="h3">Waiting on this</h3><ul class="plain">${dependants.map((o) => html`<li><button type="button" class="link" data-goto="${o.id}">${o.name}</button></li>`)}</ul>` : ''}
 ${asset ? pathMarkup(t, p, acts, files) : manualMarkup(t, p, acts, files)}
+${moveLine(t)}
 <div class="dt-actions">${isEditor() ? html`<button type="button" class="btn primary" data-edit>${icon('edit')} Edit</button>` : ''}
+${canMove(t) ? html`<button type="button" class="btn" data-move>${icon('sliders')} Move…</button>` : ''}
 <button type="button" class="btn" data-comment>${icon('chat')} Comment or ask</button></div>`);
   panel.onclick = (e) => onDetailClick(e, panel, t);
+}
+/** Can this item be moved at all (by someone)? Delivered items and onboarding can't; the Worker decides the rest. */
+function canMove(t) {
+  if (!['asset', 'manual', 'window', 'external'].includes(t.kind)) return false;
+  return itemStates()[t.id] !== 'done';
+}
+/** Where it stands for moving, and any move request waiting for the owner. */
+function moveLine(t) {
+  const st = itemStates()[t.id];
+  const reqs = (state.data.move_requests || []).filter((r) => r.task_id === t.id);
+  const resume = t.resume_from ? html`<p class="small muted">Its remaining work starts no earlier than ${halfLabel({ date: t.resume_from, half: t.resume_half })} (moved on the timeline).</p>` : '';
+  const half = t.earliest_start && t.earliest_start_half ? html`<p class="small muted">Its earliest start is the afternoon of ${fmtDay(t.earliest_start)}.</p>` : '';
+  return html`${half}${resume}${st === 'in_progress' && canMove(t) ? html`<p class="small muted">In progress: ${isEditor() ? 'moving it asks you to confirm twice.' : 'a move goes to the owner for approval.'}</p>` : ''}
+${reqs.map((r) => html`<div class="mv-req"><p><b>Move requested</b> by ${nameOf(r.by_email)}: ${r.summary}. Waits for the owner.</p>
+<div class="row">${isEditor() ? html`<button type="button" class="btn sm primary" data-review="${r.id}">Review</button>` : ''}${r.by_email === state.me.email ? html`<button type="button" class="btn sm" data-withdraw-move="${r.id}">Withdraw</button>` : ''}</div></div>`)}`;
 }
 const shortLink = (u) => { try { const x = new URL(u); return x.hostname.replace(/^www\./, '') + (x.pathname.length > 1 ? '/…' : ''); } catch { return u; } };
 
@@ -190,6 +210,13 @@ async function onDetailClick(e, panel, t) {
   try {
     if (b.dataset.goto) { d.close(); openTask(b.dataset.goto); return; }
     if (b.hasAttribute('data-edit')) return editTask(panel, t);
+    if (b.hasAttribute('data-move')) { d.close(); movePicker(t.id); return; }
+    if (b.dataset.review) { const req = (state.data.move_requests || []).find((x) => x.id === b.dataset.review); if (req) { d.close(); reviewRequest(req); } return; }
+    if (b.dataset.withdrawMove) {
+      if (!(await confirmDialog({ title: 'Withdraw this move request?', text: 'The owner won’t be asked any more. Nothing on the schedule changes.', ok: 'Withdraw' }))) return;
+      await api(`moves/${b.dataset.withdrawMove}/withdraw`, { method: 'POST', body: {} });
+      toast('Withdrawn.'); await loadSchedule(); detailsInto(panel, taskById(t.id)); return;
+    }
     if (b.hasAttribute('data-comment')) return $('[data-tab=comments]', d).click();
     if (b.dataset.commentPart) { d.close(); openTask(t.id, { tab: 'comments', part: b.dataset.commentPart }); return; }
     if (b.dataset.deliver || b.dataset.propose) return actualForm(panel, t, { phase: b.dataset.deliver || b.dataset.propose, event: 'delivered', propose: !!b.dataset.propose });
@@ -268,6 +295,9 @@ function readPatch(form, t) {
     if (JSON.stringify(eff) !== JSON.stringify(t.effort)) patch.effort = eff;
     put('priority', numOrNull(val(form, 'priority')));
     put('earliest_start', val(form, 'earliest_start') || null);
+    if ('earliest_start' in patch && patch.earliest_start === t.earliest_start) delete patch.earliest_start;
+    if ('earliest_start' in patch) patch.earliest_start_half = 0;
+    if (form.elements.resume_from) { put('resume_from', val(form, 'resume_from') || null); if ('resume_from' in patch) patch.resume_half = 0; }
     put('high_end_extra_days', numOrNull(val(form, 'extra')));
     const deps = $$('.dep-row', form).map((r) => ({ task: r.querySelector('select[name=dep_task]').value, type: r.querySelector('select[name=dep_type]').value })).filter((x) => x.task);
     if (JSON.stringify(deps) !== JSON.stringify(t.depends_on || [])) patch.depends_on = deps;
@@ -322,7 +352,8 @@ ${t.kind === 'asset' ? html`
 <label>Round 2 <input class="input num" type="number" name="e2" min="0" step="0.5" value="${t.effort ? t.effort.round2 : 0.5}"></label>
 <label>Final <input class="input num" type="number" name="ef" min="0" step="0.5" value="${t.effort ? t.effort.final : 0.5}"></label></div></fieldset>
 <div><label class="lbl" for="ef-pri">Priority in the queue</label><input class="input num" type="number" id="ef-pri" name="priority" min="1" step="1" value="${t.priority ?? ''}"></div>
-<div><label class="lbl" for="ef-es">Earliest start</label><input class="input" type="date" id="ef-es" name="earliest_start" value="${t.earliest_start || ''}"></div>
+<div><label class="lbl" for="ef-es">Earliest start${t.earliest_start_half ? ' (afternoon)' : ''}</label><input class="input" type="date" id="ef-es" name="earliest_start" value="${t.earliest_start || ''}"></div>
+${t.resume_from ? html`<div><label class="lbl" for="ef-rf">Remaining work starts no earlier than</label><input class="input" type="date" id="ef-rf" name="resume_from" value="${t.resume_from}"></div>` : ''}
 <div><label class="lbl" for="ef-x">May run longer by (days)</label><input class="input num" type="number" id="ef-x" name="extra" min="0" step="0.5" value="${t.high_end_extra_days ?? ''}"></div>
 <div><label class="lbl" for="ef-fl">Final file link (Highspot, print)</label><input class="input" type="url" id="ef-fl" name="final_link" value="${t.final_link || ''}" placeholder="https://…"></div>
 <fieldset class="full"><legend class="lbl">Depends on</legend><div class="deps">${(t.depends_on || []).map(depRow)}</div><button type="button" class="link sm" data-add-dep>Add a dependency</button></fieldset>`

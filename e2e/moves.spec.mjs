@@ -1,0 +1,229 @@
+// Moving items on the timeline (owner, 12 Dec 2026): a viewer drags an item that hasn't started; the owner drags one in
+// progress (second confirmation); a contributor's move of an item in progress becomes a request the owner approves;
+// the keyboard; "Move…" on a phone. Screenshots (2x) go to E2E_SHOTS when it is set.
+import { expect, test } from '@playwright/test';
+import { P, pageAs, req, reset, settle } from './helpers.mjs';
+
+const SHOTS = process.env.E2E_SHOTS || '';
+const shot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/${name}.png` }); };
+const opts = (extra = {}) => ({ deviceScaleFactor: SHOTS ? 2 : 1, ...extra });
+test.beforeEach(async () => { await reset(); });
+
+/** Drag an item's first bar sideways by `halves` half-days with the mouse; `during` runs while the button is down. */
+async function dragBar(page, id, halves, during = null) {
+  const row = page.locator(`.gscroll .gr[data-task="${id}"]`);
+  const bar = row.locator('.gt[data-movable] > .bar:not(.ghost)').first();
+  await bar.scrollIntoViewIfNeeded();
+  const box = await bar.boundingBox();
+  const gt = await row.locator('.gt').boundingBox();
+  const slots = Number(await page.locator('.gscroll .gantt').getAttribute('data-slots'));
+  const half = gt.width / slots / 2;
+  const x = box.x + Math.min(8, box.width / 2);
+  const y = box.y + box.height / 2;
+  await page.mouse.move(x, y);
+  await page.mouse.down();
+  for (let i = 1; i <= 6; i++) await page.mouse.move(x + (halves * half * i) / 6, y);
+  await expect(row.locator('.drag-ghost')).toBeVisible();
+  if (during) await during(row);
+  await page.mouse.up();
+}
+
+test('a viewer drags an item that hasn’t started: preview, saved at once, in History under their name, the owner told', async ({ browser }) => {
+  const page = await pageAs(browser, P.staff, opts());
+  await page.goto('/');
+  await settle(page);
+  const before = (await req(page).get('/api/schedule')).plan.tasks.inf;
+  await dragBar(page, 'inf', 4, async (row) => {
+    await expect(row.locator('.drag-tip')).toContainText('Earliest start Wed, Jan 27');
+    await shot(page, '1-dragging-with-ghost');
+  });
+  const dlg = page.locator('dialog.move-dlg');
+  await expect(dlg).toContainText('Earliest start');
+  await expect(dlg.locator('.ripple')).toContainText('final date');
+  await expect(dlg).toContainText('saved right away, recorded in History under your name');
+  await shot(page, '2-preview');
+  await dlg.getByRole('button', { name: 'Save and recalculate' }).click();
+  await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
+  const after = await req(page).get('/api/schedule');
+  expect(after.tasks.find((t) => t.id === 'inf').earliest_start).toBe('2027-01-27');
+  expect(after.plan.tasks.inf.final > before.final).toBeTruthy();
+  const h = await req(page).get('/api/history?limit=1');
+  expect(h.items[0].actor).toBe(P.staff);
+  expect(h.items[0].summary).toContain('Moved');
+  const owner = await pageAs(browser, P.owner);
+  await owner.goto('/');
+  await settle(owner);
+  expect((await req(owner).get('/api/inbox')).items.some((n) => n.kind === 'moved')).toBeTruthy();
+  // Escape cancels a drag: nothing moves.
+  const rev = after.settings.revision;
+  const row = page.locator('.gscroll .gr[data-task="how"]');
+  const bar = row.locator('.gt[data-movable] > .bar').first();
+  await bar.scrollIntoViewIfNeeded();
+  const b = await bar.boundingBox();
+  await page.mouse.move(b.x + 5, b.y + 5); await page.mouse.down(); await page.mouse.move(b.x + 60, b.y + 5); await page.mouse.move(b.x + 90, b.y + 5);
+  await page.keyboard.press('Escape');
+  await page.mouse.up();
+  await expect(page.locator('dialog.move-dlg')).toHaveCount(0);
+  expect((await req(page).get('/api/schedule')).settings.revision).toBe(rev);
+});
+
+test('the owner drags an item in progress: the preview, then “Move it anyway?”', async ({ browser }) => {
+  const page = await pageAs(browser, P.owner, opts());
+  await page.goto('/');
+  await settle(page);
+  const before = (await req(page).get('/api/schedule')).plan.tasks.deck.final;
+  await dragBar(page, 'deck', 4);
+  const dlg = page.locator('dialog.move-dlg');
+  await expect(dlg.locator('.pill')).toHaveText('In progress');
+  await dlg.getByRole('button', { name: 'Continue' }).click();
+  await expect(dlg).toContainText('This item is in progress. Move it anyway?');
+  await expect(dlg).toContainText('final date');
+  await shot(page, '3-double-confirm');
+  await dlg.getByRole('button', { name: 'Move it anyway' }).click();
+  await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
+  const s = await req(page).get('/api/schedule');
+  expect(s.plan.tasks.deck.final > before).toBeTruthy();
+  expect((await req(page).get('/api/history?limit=1')).items[0].summary).toContain('in progress, confirmed twice');
+});
+
+test('a contributor moves an item in progress: a request with a ghost bar; the owner approves it from Questions', async ({ browser }) => {
+  const owner = await pageAs(browser, P.owner, opts());
+  await owner.goto('/');
+  await settle(owner);
+  await req(owner).post('/api/tasks/inf/actuals', { phase: 'round1', event: 'delivered', date: '2027-01-26' });
+  const maker = await pageAs(browser, P.maker, opts());
+  await maker.goto('/');
+  await settle(maker);
+  const before = (await req(maker).get('/api/schedule')).plan.tasks.inf.final;
+  await dragBar(maker, 'inf', 10);
+  const dlg = maker.locator('dialog.move-dlg');
+  await expect(dlg).toContainText('the owner approves this move');
+  await dlg.getByRole('button', { name: 'Continue' }).click();
+  await expect(dlg).toContainText('Send this move to the owner?');
+  await dlg.getByRole('button', { name: 'Send for approval' }).click();
+  await expect(maker.locator('.toast').last()).toContainText('Sent to the owner');
+  await expect(maker.locator('.gscroll .gr[data-task="inf"] .bar.ghost').first()).toBeVisible();
+  await expect(maker.locator('.gscroll .gr[data-task="inf"] .chip.req')).toHaveText('Move requested');
+  expect((await req(maker).get('/api/schedule')).plan.tasks.inf.final).toBe(before);
+  await maker.locator('.gscroll .gr[data-task="inf"] .bar.ghost').first().scrollIntoViewIfNeeded();
+  await shot(maker, '5-ghost-of-pending-move');
+
+  await owner.goto('/questions');
+  await settle(owner);
+  const card = owner.locator('#moves .mv-card');
+  await expect(card).toContainText('Mae Maker');
+  await expect(owner.locator('.inbox .unread', { hasText: 'asks to move' })).toHaveCount(1);
+  await shot(owner, '4-proposal-in-owner-inbox');
+  await card.getByRole('button', { name: /Review/ }).click();
+  const rv = owner.locator('dialog.move-dlg');
+  await expect(rv.locator('.ripple')).toContainText('recalculated now');
+  await rv.getByRole('button', { name: 'Approve and recalculate' }).click();
+  await expect(owner.locator('.toast').last()).toContainText('Saved and recalculated');
+  expect((await req(owner).get('/api/schedule')).plan.tasks.inf.final > before).toBeTruthy();
+  expect((await req(maker).get('/api/inbox')).items[0].kind).toBe('move_approved');
+});
+
+test('keyboard: focus a bar, M, arrows, Enter, then the preview', async ({ browser }) => {
+  const page = await pageAs(browser, P.owner);
+  await page.goto('/');
+  await settle(page);
+  const start = (await req(page).get('/api/schedule')).plan.tasks.tt.segments[0];
+  const gt = page.locator('.gscroll .gr[data-task="tt"] .gt[data-movable]');
+  await gt.focus();
+  await page.keyboard.press('m');
+  await expect(page.locator('#move-live')).toContainText('Moving');
+  await page.keyboard.press('ArrowRight');
+  await page.keyboard.press('ArrowRight');
+  await expect(page.locator('#move-live')).toContainText('Earliest start');
+  await page.keyboard.press('Enter');
+  const dlg = page.locator('dialog.move-dlg');
+  await expect(dlg.getByRole('button', { name: 'Save and recalculate' })).toBeFocused();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
+  // Two half-days after where its bar started (the earliest start is now that half-day).
+  const tt = (await req(page).get('/api/schedule')).tasks.find((t) => t.id === 'tt');
+  const next = new Date(`${start.date}T12:00:00Z`); next.setUTCDate(next.getUTCDate() + (next.getUTCDay() === 5 ? 3 : 1));
+  expect(tt.earliest_start).toBe(next.toISOString().slice(0, 10));
+  expect(tt.earliest_start_half).toBe(start.off ? 1 : 0);
+  // Up and down change the queue.
+  const how = page.locator('.gscroll .gr[data-task="how"] .gt[data-movable]');
+  await how.focus();
+  await page.keyboard.press('m');
+  await page.keyboard.press('ArrowUp');
+  await expect(page.locator('#move-live')).toContainText('#1 in Sam Rivers’s queue');
+  await page.keyboard.press('Enter');
+  await expect(page.locator('dialog.move-dlg')).toContainText('Now #1 in the queue');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('dialog.move-dlg')).toHaveCount(0);
+});
+
+test('phone (375 px): “Move…” in the detail panel, half-day steps, the preview', async ({ browser }) => {
+  const page = await pageAs(browser, P.staff, opts({ viewport: { width: 375, height: 800 } }));
+  await page.goto('/#item=res');
+  await settle(page);
+  await page.locator('dialog.drawer').getByRole('button', { name: 'Move…' }).click();
+  const mp = page.locator('dialog.move-dlg');
+  await mp.getByRole('button', { name: 'Half a day later' }).click();
+  await mp.getByRole('button', { name: 'Half a day later' }).click();
+  await expect(mp.locator('output').first()).toHaveText('Later by 1 day');
+  await expect(mp.locator('.ripple')).toBeVisible();
+  const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
+  expect(sideways).toBeLessThanOrEqual(0);
+  await shot(page, '6-phone-move');
+  await mp.getByRole('button', { name: 'Continue' }).click();
+  await page.locator('dialog.move-dlg').getByRole('button', { name: 'Save and recalculate' }).click();
+  await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
+});
+
+test('dragging up or down changes the queue; another person’s lane is the owner’s', async ({ browser }) => {
+  const page = await pageAs(browser, P.staff, { viewport: { width: 1280, height: 4000 } });
+  await page.goto('/');
+  await settle(page);
+  const bar = page.locator('.gscroll .gr[data-task="how"] .gt[data-movable] > .bar').first();
+  await bar.scrollIntoViewIfNeeded();
+  const b = await bar.boundingBox();
+  const above = await page.locator('.gscroll .gr[data-task="inf"]').boundingBox();
+  await page.mouse.move(b.x + 5, b.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 5, b.y - 10);
+  await page.mouse.move(b.x + 5, above.y + 8);
+  await expect(page.locator('.gscroll .gr[data-task="inf"]')).toHaveClass(/drop-before/);
+  await page.mouse.up();
+  const dlg = page.locator('dialog.move-dlg');
+  await expect(dlg).toContainText('Now #1 in the queue');
+  await dlg.getByRole('button', { name: 'Save and recalculate' }).click();
+  await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
+  expect((await req(page).get('/api/schedule')).tasks.find((t) => t.id === 'how').priority).toBe(1);
+  // Into Tess's lane: refused for a viewer, before anything is sent.
+  const resBar = page.locator('.gscroll .gr[data-task="res"] .gt[data-movable] > .bar').first();
+  await resBar.scrollIntoViewIfNeeded();
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const tess = await page.locator('.gscroll .gr[data-task="gl"]').boundingBox();
+  const b2 = await resBar.boundingBox();
+  await page.mouse.move(b2.x + 5, b2.y + 5);
+  await page.mouse.down();
+  await page.mouse.move(b2.x + 5, b2.y - 10);
+  await page.mouse.move(b2.x + 5, tess.y + 8, { steps: 4 });
+  await expect(page.locator('.gscroll .gr[data-task="gl"]')).toHaveClass(/drop-no/);
+  await page.mouse.up();
+  await expect(page.locator('.toast').last()).toContainText('Only the schedule owner');
+  await expect(page.locator('dialog.move-dlg')).toHaveCount(0);
+});
+
+test('touch: press and hold a bar, then drag', async ({ browser }) => {
+  const page = await pageAs(browser, P.staff, opts({ viewport: { width: 375, height: 800 }, hasTouch: true, isMobile: true }));
+  await page.goto('/');
+  await settle(page);
+  const bar = page.locator('.gscroll .gr[data-task="inf"] .gt[data-movable] > .bar').first();
+  await bar.scrollIntoViewIfNeeded();
+  const b = await bar.boundingBox();
+  const cdp = await page.context().newCDPSession(page);
+  const touch = (type, x, y) => cdp.send('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y }] });
+  const x = b.x + Math.min(6, b.width / 2); const y = b.y + b.height / 2;
+  await touch('touchStart', x, y);
+  await page.waitForTimeout(650);
+  for (let i = 1; i <= 6; i++) { await touch('touchMove', x + i * 6, y); await page.waitForTimeout(30); }
+  await expect(page.locator('.gscroll .gr[data-task="inf"] .drag-ghost')).toBeVisible();
+  await touch('touchEnd', x + 36, y);
+  await expect(page.locator('dialog.move-dlg')).toContainText('Earliest start');
+});

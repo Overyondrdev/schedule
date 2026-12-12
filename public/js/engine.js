@@ -20,6 +20,10 @@
 // - Per-person time off (`person.time_off`: dates; owner, 12 Dec 2026): that person's lane plans no work on those
 //   days and their capacity leaves them out. Office holidays stay on the shared calendar (feedback days skip them too);
 //   a feedback day can fall on a day the designer is off, because feedback is the reviewer's time, not theirs.
+// - Moving an item on the timeline (owner, 12 Dec 2026) works in half-days: `earliest_start_half` (1 = from the
+//   afternoon of `earliest_start`) and, for an item the engine already has mid-way (a round delivered),
+//   `resume_from` + `resume_half`: its remaining work starts no earlier than that half-day. Both are absent on every
+//   row that was never moved, so the seed's finals are unchanged.
 
 export const PHASES = ['round1', 'round2', 'final'];
 const SHORT = { round1: 'r1', round2: 'r2', final: 'fin' };
@@ -97,7 +101,7 @@ export function scheduleLane(tasks, cal, startSlot, { external = { finals: {}, r
   for (const t of tasks) {
     const e = t.effort || {};
     const w = [Number(e.round1) || 0, Number(e.round2) || 0, Number(e.final) || 0];
-    const s = { w, phase: 0, left: w[0] * 2, ready: t.earliest_start ? slotOf(t.earliest_start) : 0, work: [], feedback: [], final: null, r2At: null };
+    const s = { w, phase: 0, left: w[0] * 2, ready: t.earliest_start ? slotOf(t.earliest_start) + (t.earliest_start_half ? 1 : 0) : 0, work: [], feedback: [], final: null, r2At: null };
     const state = states[t.id];
     if (state && state.done) {
       s.phase = 3;
@@ -106,6 +110,7 @@ export function scheduleLane(tasks, cal, startSlot, { external = { finals: {}, r
     } else if (state) {
       const ph = PHASES.indexOf(state.phase);
       s.phase = ph; s.left = w[ph] * 2; s.ready = slotOf(state.ready_from);
+      if (t.resume_from) s.ready = Math.max(s.ready, slotOf(t.resume_from) + (t.resume_half ? 1 : 0));
       if (ph >= 1) s.r2At = -1;
     }
     st[t.id] = s;
@@ -304,7 +309,8 @@ export function computePlan(model) {
         },
         current_phase: state && !state.done ? state.phase : null,
         requested: t.requested_date || null, variance, late: variance != null && variance > 0,
-        earliest_start: t.earliest_start || null,
+        earliest_start: t.earliest_start || null, earliest_start_half: t.earliest_start_half ? 1 : 0,
+        resume_from: t.resume_from || null, resume_half: t.resume_half ? 1 : 0,
       };
     }
   }

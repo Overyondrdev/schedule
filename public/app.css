@@ -459,3 +459,42 @@ button.chip.quiet:hover { border-color: var(--sub); color: var(--ink); }
 /* Headings focused by script (page and panel titles, for screen readers) show no ring; keyboard focus still does. */
 h1[tabindex="-1"]:focus, h2[tabindex="-1"]:focus { outline: none; }
 .group-order li { display: flex; align-items: center; gap: 8px; padding: 6px 0; border-top: 1px solid var(--hair); } .group-order li > span { flex: 1; min-width: 0; }
+
+/* ---------------------------------------------------------------- moving items (public/js/drag.js) */
+.gt[data-movable] .bar:not(.ghost):not(.land) { cursor: grab; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; }
+.gt[data-movable]:focus-visible { outline: 2.5px solid var(--focus); outline-offset: -3px; border-radius: 6px; }
+body.is-moving, body.is-moving .gt[data-movable] .bar { cursor: grabbing; user-select: none; -webkit-user-select: none; }
+.gr.drag-src .gt > .bar:not(.ghost):not(.land) { opacity: .25; }
+.gr.drag-src .gt > .due { visibility: hidden; }
+.gt.held .bar:not(.ghost) { box-shadow: 0 0 0 2px var(--focus); }
+.drag-ghost { position: absolute; inset: 0; pointer-events: none; z-index: 4; transition: transform .08s var(--ease); }
+.gscroll.rm .drag-ghost { transition: none; }
+.drag-ghost .bar { opacity: .9; box-shadow: 0 6px 16px -6px rgb(28 48 11 / .55), inset 0 0 0 1.5px var(--finb); }
+.bar.land { z-index: 3; background: transparent; box-shadow: none; border: 2px dashed var(--focus); pointer-events: none; }
+.bar.ghost { z-index: 5; background: light-dark(rgb(28 48 11 / .07), rgb(218 255 107 / .08)); box-shadow: none; border: 2px dashed var(--head); top: 10px; height: 26px; pointer-events: none; }
+.drag-tip { position: absolute; bottom: calc(100% - 8px); z-index: 6; pointer-events: none; white-space: nowrap; font-size: 12.5px; font-weight: 600;
+  padding: 4px 9px; border-radius: 8px; background: var(--head); color: var(--surface); box-shadow: var(--shadow); }
+.gr.drop-before { box-shadow: inset 0 3px 0 var(--focus); }
+.gr.drop-after { box-shadow: inset 0 -3px 0 var(--focus); }
+.gr.drop-no { box-shadow: inset 0 0 0 2px var(--danger); }
+.move-help { margin: 8px 0 10px; max-width: 80ch; }
+.chip.req { border-style: dashed; }
+.move-dlg .mv-what { margin: 4px 0 10px; padding-left: 18px; }
+.move-dlg .mv-what li { margin: 3px 0; }
+.mv-land { margin: 8px 0; }
+.mv-notice { display: flex; gap: 8px; align-items: center; padding: 8px 12px; border-radius: 10px; background: var(--warn-bg); color: var(--warn); font-weight: 600; }
+.mv-confirm .mv-q { display: flex; gap: 8px; align-items: center; font-size: 17px; margin: 4px 0 8px; color: var(--head); }
+.mv-req { margin: 12px 0; padding: 10px 12px; border: 1.5px dashed var(--sub); border-radius: 10px; }
+.mv-req p { margin: 0 0 8px; }
+.mp-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin: 10px 0; }
+.mp-k { font-weight: 700; min-width: 56px; }
+.mp-v { flex: 1 1 160px; text-align: center; font-variant-numeric: tabular-nums; }
+.key .sw.s-ghost, .sw.s-ghost { border: 2px dashed var(--head); background: transparent; }
+@media (max-width: 640px) {
+  .drag-tip { font-size: 12px; white-space: normal; max-width: 70vw; }
+  .mp-row { display: grid; grid-template-columns: 1fr 1fr; }
+  .mp-row .mp-k { order: 0; grid-column: 1 / -1; }
+  .mp-row .mp-v { order: 1; grid-column: 1 / -1; text-align: left; }
+  .mp-row .btn { order: 2; justify-content: center; }
+}
+@media print { .move-help, .drag-ghost, .drag-tip, .bar.ghost, .bar.land { display: none; } }

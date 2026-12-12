@@ -4,6 +4,7 @@ import {
   $, $$, ago, api, avatar, changed, confirmDialog, dialog, fail, fmt, fmtDay, fmtLong, html, icon, isEditor, loadSchedule, nameOf,
   offRuns, parseDateList, personName, raw, render, ROUND, shownPlan, state, STATUS, taskById, toast, wd,
 } from './core.js';
+import { reviewRequest } from './drag.js';
 import { historyItem, openTask, openV2 } from './detail.js';
 import { movedText, preview, rippleMarkup } from './ripple.js';
 import { legend, linkFrames, v2Markup } from './timeline.js';
@@ -114,12 +115,13 @@ ${v2Markup()}`);
 
 // ---------------------------------------------------------------- Questions: the owner's inbox
 export async function questionsView(main) {
-  render(main, html`${pageHead('Questions', 'Open questions', 'Every unresolved comment and question on the schedule. Answer, adjust the item, or resolve.')}<p class="muted">Loading…</p>`);
+  render(main, html`${pageHead('Questions', 'Open questions', 'Move requests waiting for the owner, and every unresolved comment and question on the schedule. Answer, adjust the item, or resolve.')}<p class="muted">Loading…</p>`);
   let q; let inbox;
-  try { [q, inbox] = await Promise.all([api('questions'), api('inbox')]); } catch (e) { fail(e); return; }
+  try { [q, inbox] = await Promise.all([api('questions'), api('inbox'), loadSchedule()]); } catch (e) { fail(e); return; }
   const targetLabel = (c) => ({ task: '', milestone: 'Key date · ', v2: 'Website V2 · ' })[c.target_type] || '';
   const unread = inbox.items.filter((n) => !n.read_at);
-  render(main, html`${pageHead('Questions', 'Open questions', 'Every unresolved comment and question on the schedule. Answer, adjust the item, or resolve.')}
+  render(main, html`${pageHead('Questions', 'Open questions', 'Move requests waiting for the owner, and every unresolved comment and question on the schedule. Answer, adjust the item, or resolve.')}
+${movesSection()}
 <section aria-labelledby="q-threads"><h2 class="h2" id="q-threads">Unresolved comments <span class="count">${q.threads.length}</span></h2>
 ${q.threads.length ? html`<ul class="threads">${q.threads.map((c) => html`<li class="q-card">${avatar(c.author)}<div class="q-main">
 <p class="q-meta"><b>${nameOf(c.author)}</b> on <button type="button" class="link" data-q="${c.id}" data-type="${c.target_type}" data-id="${c.target_id}" data-part="${c.part || ''}">${targetLabel(c)}${c.target_name || 'an item'}${c.part ? ` · ${({ round1: 'Round 1', feedback1: 'Feedback 1', round2: 'Round 2', feedback2: 'Feedback 2', final: 'Final' })[c.part]}` : ''}</button> <span class="muted">${ago(c.created_at)}${c.replies ? ` · ${c.replies} ${c.replies === 1 ? 'reply' : 'replies'}` : ''}</span></p>
@@ -129,22 +131,37 @@ ${q.threads.length ? html`<ul class="threads">${q.threads.map((c) => html`<li cl
 ${c.can_resolve ? html`<button type="button" class="btn sm" data-resolve="${c.id}">Resolve</button>` : ''}</div></div></li>`)}</ul>` : html`<div class="empty"><h3>No open questions</h3><p>Questions people ask on the schedule show up here.</p></div>`}</section>
 <section aria-labelledby="q-inbox"><h2 class="h2" id="q-inbox">For you <span class="count">${unread.length}</span></h2>
 ${unread.length ? html`<button type="button" class="link sm" data-read-all>Mark all as read</button>` : ''}
-${inbox.items.length ? html`<ul class="inbox">${inbox.items.slice(0, 40).map((n) => html`<li class="${n.read_at ? 'read' : 'unread'}"><span class="dot" aria-hidden="true"></span><div><p>${n.text}</p><p class="muted small">${ago(n.created_at)}${n.target_type === 'task' ? html` · <button type="button" class="link sm" data-n-open="${n.target_id}" data-n="${n.id}">Open</button>` : ''}</p></div></li>`)}</ul>` : html`<p class="muted">Nothing yet. Mentions, replies and updates for you land here.</p>`}</section>`);
+${inbox.items.length ? html`<ul class="inbox">${inbox.items.slice(0, 40).map((n) => html`<li class="${n.read_at ? 'read' : 'unread'}"><span class="dot" aria-hidden="true"></span><div><p>${n.text}</p><p class="muted small">${ago(n.created_at)}${n.target_type === 'task' ? html` · <button type="button" class="link sm" data-n-open="${n.target_id}" data-n="${n.id}" data-kind="${n.kind}">Open</button>` : ''}</p></div></li>`)}</ul>` : html`<p class="muted">Nothing yet. Mentions, replies and updates for you land here.</p>`}</section>`);
   main.onclick = async (e) => {
     const b = e.target.closest('button');
     if (!b) return;
     try {
-      if (b.dataset.adjust) openTask(b.dataset.id, { adjust: b.dataset.adjust, about: q.threads.find((c) => c.id === b.dataset.adjust) });
+      if (b.dataset.review) { const req = (state.data.move_requests || []).find((x) => x.id === b.dataset.review); if (req) reviewRequest(req, { onDone: () => questionsView(main) }); else toast('That request was already decided.'); }
+      else if (b.dataset.withdrawMove) { await api(`moves/${b.dataset.withdrawMove}/withdraw`, { method: 'POST', body: {} }); toast('Withdrawn.'); await loadSchedule(); questionsView(main); }
+      else if (b.dataset.adjust) openTask(b.dataset.id, { adjust: b.dataset.adjust, about: q.threads.find((c) => c.id === b.dataset.adjust) });
       else if (b.dataset.q) {
         if (b.dataset.type === 'task') openTask(b.dataset.id, { tab: 'comments', part: b.dataset.part || null });
         else if (b.dataset.type === 'v2') openV2(b.dataset.id);
         else { const { openMilestone } = await import('./detail.js'); openMilestone(b.dataset.id); }
       } else if (b.dataset.resolve) { await api(`comments/${b.dataset.resolve}/resolve`, { method: 'POST', body: {} }); toast('Resolved.'); questionsView(main); }
       else if (b.hasAttribute('data-read-all')) { await api('inbox/read', { method: 'POST', body: {} }); state.me.unread = 0; changed('inbox'); questionsView(main); }
-      else if (b.dataset.nOpen) { await api('inbox/read', { method: 'POST', body: { ids: [Number(b.dataset.n)] } }); openTask(b.dataset.nOpen, { tab: 'comments' }); }
+      else if (b.dataset.nOpen) { await api('inbox/read', { method: 'POST', body: { ids: [Number(b.dataset.n)] } }); openTask(b.dataset.nOpen, { tab: /^move|moved/.test(b.dataset.kind || '') ? 'details' : 'comments' }); }
     } catch (err) { fail(err); }
   };
   if (unread.length) { state.me.unread = unread.length; changed('inbox'); }
+  if (location.hash === '#moves') { const el = $('#moves', main); if (el) el.scrollIntoView({ block: 'start' }); }
+}
+
+/** Move requests (owner, 12 Dec 2026): the owner decides; whoever asked can withdraw. */
+function movesSection() {
+  const reqs = (state.data.move_requests || []).filter((r) => isEditor() || r.by_email === state.me.email);
+  if (!reqs.length && !isEditor()) return '';
+  return html`<section aria-labelledby="q-moves" id="moves"><h2 class="h2" id="q-moves">Move requests <span class="count">${reqs.length}</span></h2>
+${reqs.length ? html`<ul class="threads">${reqs.map((r) => html`<li class="q-card mv-card">${avatar(r.by_email)}<div class="q-main">
+<p class="q-meta"><b>${nameOf(r.by_email)}</b> asks to move <button type="button" class="link" data-n-open="${r.task_id}" data-kind="move">${(taskById(r.task_id) || { name: r.task_id }).name}</button> <span class="muted">${ago(r.at)} · in progress</span></p>
+<p class="q-body">${r.summary}. ${r.preview.filter((m) => m.field === 'final').length} final ${r.preview.filter((m) => m.field === 'final').length === 1 ? 'date' : 'dates'} would have moved when asked.</p>
+<div class="row">${isEditor() ? html`<button type="button" class="btn sm primary" data-review="${r.id}">Review: approve or decline</button>` : ''}${r.by_email === state.me.email ? html`<button type="button" class="btn sm" data-withdraw-move="${r.id}">Withdraw</button>` : ''}</div></div></li>`)}</ul>`
+    : html`<p class="muted">None. When someone moves an item that is in progress, the request waits here for you.</p>`}</section>`;
 }
 
 // ---------------------------------------------------------------- History

@@ -1,6 +1,7 @@
 // Shared browser helpers: the escaping html`` template, render(), the API client, app state, dates, toasts, dialogs
 // and people's names. Plain ES modules, no framework.
 import { buildCalendar, computePlan, gridIndex, parseIso } from './engine.js';
+import { applyPatches, moveStates } from './moves.js';
 
 // ---------- escaping templates (the only way markup is made) ----------
 class Raw { constructor(s) { this.s = s; } toString() { return this.s; } }
@@ -80,7 +81,7 @@ export async function loadSchedule() {
 export function baseModel(data = state.data) {
   return { calendar: { holidays: data.settings.holidays, flagged: data.settings.flagged }, people: data.people, tasks: data.tasks, actuals: data.actuals.filter((a) => a.status === 'confirmed') };
 }
-/** Apply what-if ops to a copy of the model: { type: 'task', id, patch } | { type: 'order', owner, order } | { type: 'person', id, patch }. */
+/** Apply what-if ops to a copy of the model: { type: 'task', id, patch } | { type: 'order', owner, order } | { type: 'person', id, patch } | { type: 'patches', patches }. */
 export function applyOps(model, ops) {
   const m = { ...model, people: model.people.map((p) => ({ ...p })), tasks: model.tasks.map((t) => ({ ...t })) };
   for (const op of ops) {
@@ -94,6 +95,9 @@ export function applyOps(model, ops) {
       if (p) Object.assign(p, op.patch);
     } else if (op.type === 'holidays') {
       m.calendar = { ...m.calendar, holidays: op.holidays };
+    } else if (op.type === 'patches') { // a move (public/js/moves.js)
+      const next = applyPatches(m, op.patches);
+      m.tasks = next.tasks;
     }
   }
   return m;
@@ -223,3 +227,12 @@ export function behind(id, plan = shownPlan()) {
 }
 /** "Requested vs planned" is hidden: the owner only, with the owner setting on (off by default). */
 export const showRequested = () => isEditor() && !!(state.data && state.data.settings && state.data.settings.show_requested === true);
+
+// ---------- moving items (public/js/moves.js; the Worker enforces the same rules) ----------
+/** Today as the Worker sees it (US Pacific), for the in-progress rule. */
+export const moveToday = () => (state.data && state.data.today) || state.today;
+/** Everything a move is resolved against: the saved schedule (a what-if move is resolved against the what-if). */
+export const moveCtx = () => (state.scenario
+  ? { tasks: scenarioModel().tasks, plan: state.scenario.plan, cal: state.cal, actuals: state.data.actuals, today: moveToday() }
+  : { tasks: state.data.tasks, plan: state.plan, cal: state.cal, actuals: state.data.actuals, today: moveToday() });
+export const itemStates = () => moveStates(state.data.tasks, state.plan, state.data.actuals, moveToday());

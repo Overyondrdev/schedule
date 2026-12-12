@@ -19,6 +19,7 @@ comment). README.md has every feature, the engine, sign-in, roles, data, API, se
 | `src/auth.js` | Who is signed in (Yondr session, guest device, staging test person, local DEV_EMAIL) and their access |
 | `src/guest.js`, `src/mail.js` | Guest sign-in by email address (owner's decision), rolling device sessions, rate limit; optional email confirmation |
 | `src/api.js` | The API; roles enforced here; every plan change goes through `commit()` |
+| `public/js/moves.js`, `src/moves.js`, `public/js/drag.js` | Moving items: the shared rules, the API (moves and move requests), the drag/keyboard/Move… UI |
 | `src/store.js` | Loading data, the stored plan (`plan_cache`), commit with history and moved dates, import statements |
 | `src/importer.js` | Seed → records (idempotent ids) |
 | `src/comments.js`, `src/inbox.js`, `src/members.js`, `src/files.js`, `src/ops.js` | Comments and questions, inbox, members and devices, round files, Ops health |
@@ -30,8 +31,11 @@ comment). README.md has every feature, the engine, sign-in, roles, data, API, se
 ## Rules
 - **The engine reproduces the seed's expected finals exactly** (`test/engine.test.js`; with `SEED_PATH` for the real
   seed). Port, don't reinvent: behaviour changes need the owner's say-so and new expected outputs.
-- **Only the Editor (OWNER_EMAILS) changes the schedule.** Contributors propose deliveries on their own lane and attach
-  files or links; viewers and guests comment. Enforced in the Worker; the page only hides.
+- **The Editor (OWNER_EMAILS) edits the schedule.** Contributors propose deliveries on their own lane and attach
+  files or links; everyone comments. **Moving items** (owner, 12 Dec 2026; `public/js/moves.js`, `src/moves.js`, README
+  "Moving items"): anyone with access moves an item that isn't in progress; an item in progress is moved by the Editor
+  after a second confirmation, or through a move request the Editor approves; delivered items never; reassigning is
+  the Editor's. Enforced in the Worker; the page only hides.
 - **Sign-in on everything** except `/robots.txt`, `/pages.css`, `/brand/*`, `/signin`, `/signed-out` and the
   token-only `GET /api/ops/health`. Signed-out pages → 302 to `/signin`, API → 401. `workers_dev` and
   `preview_urls` stay `false`. No Cloudflare Access fallback.
@@ -41,7 +45,7 @@ comment). README.md has every feature, the engine, sign-in, roles, data, API, se
   R2 (`YONDR_FONTS`) only after the access check. The signed-out pages (`pages.css`) keep the open-licence fonts.
 - **Guests** (owner's decision, README "Sign-in"): email address only, guest members only, never @overyondr.com;
   host-only `__Host-` cookie, hashed, rolling 90 days, revocable; every sign-in in History and the Editor's Inbox.
-  Don't widen it (no other hosts, no staff via the email box, no edit rights).
+  Don't widen it (no other hosts, no staff via the email box, no edit rights beyond moving items like every member).
 - **CSRF**: every change needs `X-Yondr-Schedule: 1` and the site's own Origin; forms outside /api/ check Origin.
 - **Data is additive** (`IF NOT EXISTS`, `ADDED_COLUMNS`, bump `SCHEMA_VERSION`); nothing hard-deleted; files never
   deleted. DELETE only on `deps` and old `signin_requests` rows (`scripts/check.mjs`).
