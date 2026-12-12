@@ -236,7 +236,7 @@ test('straight on the timeline: a grip on hover, drag a name to reorder, and a c
   await settle(page);
   await expect(page.locator('[data-reorder]')).toHaveCount(0);
   const name = page.locator('.gscroll .gr[data-task="how"] .gl-btn');
-  await name.scrollIntoViewIfNeeded();
+  await page.locator('.gscroll .gr[data-task="how"] .gt[data-movable] > .bar').first().scrollIntoViewIfNeeded();
   await name.hover();
   await expect(page.locator('.gscroll .gr[data-task="how"] .grip-h')).toHaveCSS('opacity', '1');
   expect(await name.evaluate((el) => getComputedStyle(el).cursor)).toBe('grab');

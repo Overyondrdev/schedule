@@ -501,7 +501,7 @@ body.is-moving, body.is-moving .gt[data-movable] .bar { cursor: grabbing; user-s
 /* Grab an item straight from the timeline (owner, 12 Dec 2026): its bars or its name; a grip shows on hover and focus. */
 .gl.gl-move { cursor: grab; position: sticky; -webkit-touch-callout: none; }
 .gl.gl-move .gl-btn { cursor: grab; user-select: none; -webkit-user-select: none; }
-.grip-h { position: absolute; left: 1px; top: 50%; transform: translateY(-50%); color: var(--sub); opacity: 0; transition: opacity .12s var(--ease); pointer-events: none; display: flex; }
+.grip-h { position: absolute; left: -2px; top: 50%; transform: translateY(-50%); color: var(--head); opacity: 0; transition: opacity .12s var(--ease); pointer-events: none; display: flex; }
 .gr:hover .grip-h, .gr:focus-within .grip-h, .gr.held .grip-h, .gr.drag-src .grip-h { opacity: 1; }
 .gr:hover .gt[data-movable] > .bar:not(.ghost):not(.land) { filter: brightness(1.03); }
 .gr.drag-src .gl { box-shadow: inset 4px 0 0 var(--focus); }
@@ -520,3 +520,5 @@ body.is-moving, body.is-moving .gt[data-movable] .bar { cursor: grabbing; user-s
 .bar.land.reflow-bar { border-color: var(--head); background: light-dark(rgb(28 48 11 / .06), rgb(218 255 107 / .07)); animation: reflow-in .16s var(--ease); }
 @keyframes reflow-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .bar.land.reflow-bar { animation: none; } }
+.gr:hover .gl.gl-move, .gr:focus-within .gl.gl-move, .gr.drag-src .gl.gl-move { background: var(--wash); }
+.gr.reflow .gt > .due { visibility: hidden; }
