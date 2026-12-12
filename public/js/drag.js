@@ -1,7 +1,8 @@
 // Moving items on the timeline (owner, 12 Dec 2026). Four ways in, one way out:
-//   - drag a bar with a mouse or pen (sideways: the start moves in half-days; up or down: the queue order);
+//   - drag a bar, or the item's name, with a mouse or pen, straight away (sideways: the start moves in half-days; up
+//     or down: the queue order). A click without movement still opens the item;
 //   - on a touch screen, press and hold a bar, then drag;
-//   - the keyboard: focus a bar, press M, then the arrow keys (half a day; Shift: a week; up/down: the queue), Enter;
+//   - the keyboard: focus a bar or the item's name, press M, then the arrow keys (half a day; Shift: a week; up/down: the queue), Enter;
 //   - "Move…" in the item's detail panel (phones, or anyone who prefers buttons).
 // Every move then shows its ripple (which final dates move, and by how much) and is saved or cancelled. Moving an item
 // that is in progress needs a second confirmation; for anyone but the Editor it becomes a move request. The rules are
@@ -225,7 +226,7 @@ function live(text) {
   if (el) el.textContent = text;
 }
 
-function begin(gt, mode, x = 0, y = 0) {
+function begin(gt, mode, x = 0, y = 0, fromLabel = false) {
   const row = gt.closest('.gr');
   const id = row.dataset.task;
   const t = taskById(id);
@@ -235,7 +236,7 @@ function begin(gt, mode, x = 0, y = 0) {
   const sc = gt.closest('.gscroll');
   drag = {
     id, t, gt, row, mode, x, y, scroll: sc.scrollLeft, sc, axis: null, by: 0, order: null, lane: row.dataset.lane,
-    halfPx: gt.getBoundingClientRect().width / slots / 2, slots, target: null, lastBy: null,
+    halfPx: gt.getBoundingClientRect().width / slots / 2, slots, target: null, lastBy: null, fromLabel,
   };
   row.classList.add('drag-src');
   document.body.classList.add('is-moving');
@@ -265,6 +266,7 @@ function cleanup() {
   drag.row.classList.remove('drag-src');
   drag.ghost.remove(); drag.tip.remove();
   drag.gt.querySelectorAll('.bar.land').forEach((b) => b.remove());
+  clearReflow();
   document.querySelectorAll('.gr.drop-before, .gr.drop-after, .gr.drop-no').forEach((r) => r.classList.remove('drop-before', 'drop-after', 'drop-no'));
   document.body.classList.remove('is-moving');
   document.removeEventListener('touchmove', blockTouch);
@@ -345,8 +347,51 @@ function update() {
     text = tg.blocked ? 'Only the schedule owner moves an item to another person’s queue.'
       : `#${dr.order.indexOf(dr.id) + 1} in ${personName(tg.lane)}’s queue${tg.lane !== dr.t.owner ? ' (moves it to them)' : ''}`;
   }
+  reflow(tg && !tg.blocked ? dr.order : null, tg && tg.lane);
+  if (tg && !tg.blocked && dr.reflowed) text += dr.reflowed.moved ? ` · ${dr.reflowed.moved} final ${dr.reflowed.moved === 1 ? 'date moves' : 'dates move'}` : ' · no dates move';
   dr.tip.textContent = text;
   live(text);
+}
+
+/**
+ * While dragging up or down: the whole plan recalculated for this order (the engine runs here, in milliseconds),
+ * drawn as dashed outlines where every affected bar would go, in this lane and in lanes that depend on it. The bars
+ * that would move fade. A vertical move never sets a date: only the order changes.
+ */
+function reflow(order, lane) {
+  const dr = drag;
+  const key = order ? `${lane}:${order.join()}` : '';
+  if (dr.reflowKey === key) return;
+  dr.reflowKey = key;
+  clearReflow();
+  dr.reflowed = null;
+  if (!order) return;
+  const r = tryResolve({ type: 'order', task: dr.id, owner: lane, order });
+  if (!r.resolved) return;
+  const { plan, moves } = previewOf(r.resolved);
+  const base = moveCtx().plan;
+  const sig = (p) => JSON.stringify(((p && p.segments) || []).map((x) => [x.date, x.off, x.len]).concat((p && p.feedback) || []));
+  for (const [id, p] of Object.entries(plan.tasks)) {
+    if (sig(p) === sig(base.tasks[id])) continue;
+    const row = document.querySelector(`.gscroll .gr[data-task="${CSS.escape(id)}"]`);
+    const gt = row && row.querySelector('.gt');
+    if (!gt) continue;
+    row.classList.add('reflow');
+    const items = [...(p.segments || []).filter((x) => x.type !== 'rng'), ...(p.feedback || []).map((d) => ({ date: d, off: 0, len: 1 }))];
+    for (const x of items) {
+      const el = document.createElement('span');
+      el.className = 'bar land reflow-bar';
+      el.setAttribute('aria-hidden', 'true');
+      el.style.left = `${((gridX(x.date) + x.off) / dr.slots) * 100}%`;
+      el.style.width = `calc(${(x.len / dr.slots) * 100}% - 2px)`;
+      gt.append(el);
+    }
+  }
+  dr.reflowed = { moved: moves.filter((m) => m.field === 'final').length };
+}
+function clearReflow() {
+  document.querySelectorAll('.bar.reflow-bar').forEach((b) => b.remove());
+  document.querySelectorAll('.gr.reflow').forEach((r) => r.classList.remove('reflow'));
 }
 const gridX = (iso) => {
   const days = Math.round((Date.parse(`${iso}T00:00:00Z`) - Date.parse('2026-11-30T00:00:00Z')) / 86400000);
@@ -376,7 +421,7 @@ function onDocKey(e) {
   const dr = drag;
   if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
     e.preventDefault();
-    dr.axis = 'x'; dr.order = null; dr.target = null;
+    dr.axis = 'x'; dr.order = null; dr.target = null; dr.reflowKey = ''; clearReflow();
     document.querySelectorAll('.gr.drop-before, .gr.drop-after').forEach((r) => r.classList.remove('drop-before', 'drop-after'));
     dr.by += (e.key === 'ArrowLeft' ? -1 : 1) * (e.shiftKey ? 10 : 1);
     update();
@@ -398,16 +443,30 @@ function onDocKey(e) {
   else if (e.key === 'Tab') cancel();
 }
 
+/** The bars of the row a pointer or key event is on: grabbing a bar, or the row's label (the name), starts a move. */
+function grabbed(target) {
+  const label = target.closest('.gl.gl-move');
+  if (label) {
+    if (target.closest('.gl-badges, a, .chip')) return null; // badges and links keep their own clicks
+    const gt = label.parentElement.querySelector('.gt[data-movable]');
+    return gt ? { gt, label: true } : null;
+  }
+  const gt = target.closest('.gt[data-movable]');
+  if (!gt || !target.closest('.bar') || target.closest('.bar.ghost')) return null;
+  return { gt, label: false };
+}
+
 function onDown(e) {
   if (drag || (e.pointerType === 'mouse' && e.button !== 0)) return;
-  const gt = e.target.closest('.gt[data-movable]');
-  if (!gt || !e.target.closest('.bar')) return;
-  pending = { gt, x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType === 'touch', timer: null };
+  const g = grabbed(e.target);
+  if (!g) return;
+  const { gt } = g;
+  pending = { gt, label: g.label, x: e.clientX, y: e.clientY, id: e.pointerId, touch: e.pointerType === 'touch', timer: null };
   if (pending.touch) {
     pending.timer = setTimeout(() => {
       if (!pending) return;
-      begin(pending.gt, 'touch', pending.x, pending.y);
-      gt.classList.add('held');
+      begin(pending.gt, 'touch', pending.x, pending.y, pending.label);
+      gt.closest('.gr').classList.add('held');
       if (navigator.vibrate) { try { navigator.vibrate(12); } catch { /* not allowed */ } }
     }, 450);
   }
@@ -422,7 +481,7 @@ function onMove(e) {
   if (!drag) {
     if (pending.touch) { if (Math.hypot(dx0, dy0) > 8) stopPending(); return; } // a scroll, not a hold
     if (Math.hypot(dx0, dy0) < 5) return;
-    begin(pending.gt, 'pointer', pending.x, pending.y);
+    begin(pending.gt, 'pointer', pending.x, pending.y, pending.label);
   }
   const dr = drag;
   if (!dr) return;
@@ -431,13 +490,16 @@ function onMove(e) {
   const r = dr.sc.getBoundingClientRect();
   if (e.clientX > r.right - 30) dr.sc.scrollLeft += 12; else if (e.clientX < r.left + Math.min(160, r.width / 3) && dr.sc.scrollLeft > 0 && dr.axis === 'x') dr.sc.scrollLeft -= 12;
   const dx = dx0 + (dr.sc.scrollLeft - dr.scroll);
-  if (!dr.axis && Math.hypot(dx, dy0) >= 6) dr.axis = Math.abs(dx) >= Math.abs(dy0) || !(dr.t.kind === 'asset' && isLane(dr.t.owner)) ? 'x' : 'y';
+  // The axis locks once: a mostly vertical drag only reorders (a sideways wobble never sets a start date). From the
+  // name, it reorders unless clearly sideways.
+  const canY = dr.t.kind === 'asset' && isLane(dr.t.owner);
+  if (!dr.axis && Math.hypot(dx, dy0) >= 6) dr.axis = !canY ? 'x' : Math.abs(dx) > (dr.fromLabel ? 2 : 1) * Math.abs(dy0) ? 'x' : 'y';
   if (dr.axis === 'x') { dr.by = Math.round(dx / dr.halfPx); update(); }
   else if (dr.axis === 'y') { targetAt(e.clientX, e.clientY); update(); }
 }
 function stopPending() {
   if (pending && pending.timer) clearTimeout(pending.timer);
-  if (pending) pending.gt.classList.remove('held');
+  if (pending) pending.gt.closest('.gr').classList.remove('held');
   pending = null;
   window.removeEventListener('pointermove', onMove);
   window.removeEventListener('pointerup', onUp);
@@ -452,9 +514,12 @@ function onUp(e) {
 function onCancelPointer() { stopPending(); cancel(); }
 
 function onKey(e) {
-  const gt = e.target.closest && e.target.closest('.gt[data-movable]');
-  if (!gt || e.target !== gt || drag) return;
-  if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); gt.click(); }
+  if (drag || !e.target.closest) return;
+  // M on a focused bar, or on the row's name, starts a keyboard move.
+  const label = e.target.closest('.gl.gl-move .gl-btn');
+  const gt = label ? label.closest('.gr').querySelector('.gt[data-movable]') : e.target.closest('.gt[data-movable]');
+  if (!gt || (!label && e.target !== gt)) return;
+  if (!label && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); gt.click(); }
   else if (e.key === 'm' || e.key === 'M') { e.preventDefault(); begin(gt, 'keys'); }
 }
 
@@ -465,7 +530,7 @@ export function installMoves(root) {
   sc.dataset.moves = '1';
   sc.addEventListener('pointerdown', onDown);
   sc.addEventListener('keydown', onKey);
-  sc.addEventListener('contextmenu', (e) => { if (e.target.closest('.gt[data-movable] .bar')) e.preventDefault(); });
+  sc.addEventListener('contextmenu', (e) => { if (e.target.closest('.gt[data-movable] .bar, .gl.gl-move')) e.preventDefault(); });
   sc.addEventListener('click', (e) => { if (suppressClick) { e.stopPropagation(); e.preventDefault(); suppressClick = false; } }, true);
   if (reduced()) sc.classList.add('rm');
 }

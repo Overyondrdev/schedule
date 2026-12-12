@@ -498,3 +498,25 @@ body.is-moving, body.is-moving .gt[data-movable] .bar { cursor: grabbing; user-s
   .mp-row .btn { order: 2; justify-content: center; }
 }
 @media print { .move-help, .drag-ghost, .drag-tip, .bar.ghost, .bar.land { display: none; } }
+/* Grab an item straight from the timeline (owner, 12 Dec 2026): its bars or its name; a grip shows on hover and focus. */
+.gl.gl-move { cursor: grab; position: sticky; -webkit-touch-callout: none; }
+.gl.gl-move .gl-btn { cursor: grab; user-select: none; -webkit-user-select: none; }
+.grip-h { position: absolute; left: 1px; top: 50%; transform: translateY(-50%); color: var(--sub); opacity: 0; transition: opacity .12s var(--ease); pointer-events: none; display: flex; }
+.gr:hover .grip-h, .gr:focus-within .grip-h, .gr.held .grip-h, .gr.drag-src .grip-h { opacity: 1; }
+.gr:hover .gt[data-movable] > .bar:not(.ghost):not(.land) { filter: brightness(1.03); }
+.gr.drag-src .gl { box-shadow: inset 4px 0 0 var(--focus); }
+.lane-menu { position: relative; }
+.lane-menu summary { list-style: none; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px; border-radius: 8px; color: var(--sub); }
+.lane-menu summary::-webkit-details-marker { display: none; }
+.lane-menu summary:hover, .lane-menu[open] summary { background: var(--mist); color: var(--head); }
+.lane-menu summary:focus-visible { outline: 3px solid var(--focus); outline-offset: 2px; }
+.lane-menu-pop { position: absolute; left: 0; top: calc(100% + 4px); z-index: 20; padding: 8px 12px; background: var(--surface); border: 1px solid var(--rule); border-radius: 10px; box-shadow: var(--shadow); white-space: nowrap; text-transform: none; letter-spacing: 0; font-weight: 500; }
+@media (prefers-reduced-motion: reduce) { .grip-h { transition: none; } }
+@media (hover: none) { .grip-h { opacity: .55; } }
+@media print { .grip-h, .lane-menu { display: none; } }
+.gr.ph:has(.lane-menu[open]) .gl { z-index: 30; overflow: visible; }
+/* The reflow while reordering: bars that would move fade; dashed outlines show where the engine would put them. */
+.gr.reflow .gt > .bar:not(.land):not(.ghost) { opacity: .3; }
+.bar.land.reflow-bar { border-color: var(--head); background: light-dark(rgb(28 48 11 / .06), rgb(218 255 107 / .07)); animation: reflow-in .16s var(--ease); }
+@keyframes reflow-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .bar.land.reflow-bar { animation: none; } }

@@ -2,6 +2,7 @@
 // progress (second confirmation); a contributor's move of an item in progress becomes a request the owner approves;
 // the keyboard; "Move…" on a phone. Screenshots (2x) go to E2E_SHOTS when it is set.
 import { expect, test } from '@playwright/test';
+import { computePlan } from '../public/js/engine.js';
 import { P, pageAs, req, reset, settle } from './helpers.mjs';
 
 const SHOTS = process.env.E2E_SHOTS || '';
@@ -227,4 +228,90 @@ test('touch: press and hold a bar, then drag', async ({ browser }) => {
   await expect(page.locator('.gscroll .gr[data-task="inf"] .drag-ghost')).toBeVisible();
   await touch('touchEnd', x + 36, y);
   await expect(page.locator('dialog.move-dlg')).toContainText('Earliest start');
+});
+
+test('straight on the timeline: a grip on hover, drag a name to reorder, and a click still opens the item', async ({ browser }) => {
+  const page = await pageAs(browser, P.staff, opts({ viewport: { width: 1280, height: 1600 } }));
+  await page.goto('/');
+  await settle(page);
+  await expect(page.locator('[data-reorder]')).toHaveCount(0);
+  const name = page.locator('.gscroll .gr[data-task="how"] .gl-btn');
+  await name.scrollIntoViewIfNeeded();
+  await name.hover();
+  await expect(page.locator('.gscroll .gr[data-task="how"] .grip-h')).toHaveCSS('opacity', '1');
+  expect(await name.evaluate((el) => getComputedStyle(el).cursor)).toBe('grab');
+  await shot(page, '7-hover-grip');
+  // A click without movement opens the item, from its name and from its bar.
+  await name.click();
+  await expect(page.locator('dialog.drawer h2')).toHaveText('"How it works" flyer');
+  await page.keyboard.press('Escape');
+  await page.locator('.gscroll .gr[data-task="res"] .gt[data-movable] > .bar').first().click();
+  await expect(page.locator('dialog.drawer h2')).toHaveText('Research one-pager');
+  await page.keyboard.press('Escape');
+  // Drag the name up above "Product Infographic": the queue order, with the preview.
+  const b = await name.boundingBox();
+  const above = await page.locator('.gscroll .gr[data-task="inf"]').boundingBox();
+  await page.mouse.move(b.x + 10, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 10, b.y - 8);
+  await page.mouse.move(b.x + 10, above.y + 10, { steps: 4 });
+  await expect(page.locator('.gscroll .gr[data-task="inf"]')).toHaveClass(/drop-before/);
+  await expect(page.locator('.gscroll .gr[data-task="how"] .drag-tip')).toContainText('#1 in Sam Rivers’s queue');
+  await shot(page, '8-mid-drag-name');
+  await page.mouse.up();
+  const dlg = page.locator('dialog.move-dlg');
+  await expect(dlg).toContainText('Now #1 in the queue');
+  await expect(page.locator('dialog.drawer')).toHaveCount(0); // the drop didn't also open the item
+  await dlg.getByRole('button', { name: 'Save and recalculate' }).click();
+  await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
+  expect((await req(page).get('/api/schedule')).tasks.find((t) => t.id === 'how').priority).toBe(1);
+  // M on a focused name starts a keyboard move too.
+  await page.locator('.gscroll .gr[data-task="res"] .gl-btn').focus();
+  await page.keyboard.press('m');
+  await expect(page.locator('#move-live')).toContainText('Moving');
+  await page.keyboard.press('Escape');
+  // The timeline still scrolls sideways.
+  const sc = page.locator('.gscroll');
+  await sc.evaluate((el) => { el.scrollLeft = 0; });
+  await sc.evaluate((el) => { el.scrollLeft = 400; });
+  expect(await sc.evaluate((el) => el.scrollLeft)).toBeGreaterThan(0);
+});
+
+test('a vertical drag only reorders: the whole plan reflows live, finals land on the engine’s dates, the start isn’t set', async ({ browser }) => {
+  const page = await pageAs(browser, P.staff, opts({ viewport: { width: 1280, height: 1600 } }));
+  await page.goto('/');
+  await settle(page);
+  const s0 = await req(page).get('/api/schedule');
+  const how0 = s0.tasks.find((t) => t.id === 'how');
+  const bar = page.locator('.gscroll .gr[data-task="how"] .gt[data-movable] > .bar').first();
+  await bar.scrollIntoViewIfNeeded();
+  const b = await bar.boundingBox();
+  const above = await page.locator('.gscroll .gr[data-task="inf"]').boundingBox();
+  // Mostly up, with a sideways wobble: the axis locks to the queue.
+  await page.mouse.move(b.x + 4, b.y + b.height / 2);
+  await page.mouse.down();
+  await page.mouse.move(b.x + 9, b.y - 10);
+  await page.mouse.move(b.x + 30, above.y + 12, { steps: 5 });
+  await expect(page.locator('.gscroll .gr[data-task="inf"]')).toHaveClass(/drop-before/);
+  // The reflow: other rows show where the engine would put them, before anything is dropped.
+  await expect(page.locator('.gscroll .gr.reflow[data-task="inf"] .reflow-bar').first()).toBeVisible();
+  await expect(page.locator('.gscroll .gr[data-task="how"] .drag-tip')).toContainText('final dates move');
+  await expect(page.locator('.gscroll .gr[data-task="how"] .bar.land:not(.reflow-bar)')).toHaveCount(0);
+  await shot(page, '9-reorder-reflow');
+  await page.mouse.up();
+  const dlg = page.locator('dialog.move-dlg');
+  await expect(dlg).toContainText('Now #1 in the queue');
+  await dlg.getByRole('button', { name: 'Save and recalculate' }).click();
+  await expect(page.locator('.toast').last()).toContainText('Saved and recalculated');
+  const s1 = await req(page).get('/api/schedule');
+  const how1 = s1.tasks.find((t) => t.id === 'how');
+  expect(how1.priority).toBe(1);
+  expect(how1.earliest_start).toBe(how0.earliest_start);
+  expect(how1.earliest_start_half).toBe(how0.earliest_start_half);
+  // Every final is the engine's, computed here from the saved order.
+  const expected = computePlan({ calendar: { holidays: s1.settings.holidays, flagged: s1.settings.flagged }, people: s1.people, tasks: s1.tasks, actuals: s1.actuals.filter((a) => a.status === 'confirmed') });
+  const finals = (p) => Object.fromEntries(Object.entries(p.tasks).map(([id, t]) => [id, t.final]));
+  expect(finals(s1.plan)).toEqual(finals(expected));
+  expect(s1.plan.tasks.how.final < s0.plan.tasks.how.final).toBeTruthy();
+  expect(s1.plan.tasks.inf.final > s0.plan.tasks.inf.final).toBeTruthy();
 });

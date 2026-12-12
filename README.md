@@ -13,7 +13,7 @@ Platform rules: the [overyondrdev.com Handbook](https://github.com/Overyondrdev/
 
 | Page | What |
 | --- | --- |
-| **Timeline** (`/`) | The Gantt chart: one lane per person (Tom, VP of Brand, Sr. Brand Designer), target windows, Website V1.5 and waiting on others. It has the HANDOFF key, a key-dates row (today, milestones, office closed) and labels that stay visible while you scroll sideways. The dates header (week scale and key dates) sticks under the app header while you scroll down and follows the bars sideways (owner, 11 Dec 2026; compact on phones; Website V2 too). Groups run in the order set in Settings → Timeline groups (Website V1.5 before the target windows, owner, 11 Dec 2026); Today and the CSV follow it. Zoom levels, jump to today, print, CSV. Quiet notes only: deliveries to confirm (Editor) and assets that can't be scheduled. **Capacity** is a small "Over capacity" chip on the lane, for the Editor only; click it to see the weeks. |
+| **Timeline** (`/`) | The Gantt chart: one lane per person (Tom, VP of Brand, Sr. Brand Designer), target windows, Website V1.5 and waiting on others. It has the HANDOFF key, a key-dates row (today, milestones, office closed) and labels that stay visible while you scroll sideways. The dates header (week scale and key dates) sticks under the app header while you scroll down and follows the bars sideways (owner, 11 Dec 2026; compact on phones; Website V2 too). Groups run in the order set in Settings → Timeline groups (Website V1.5 before the target windows, owner, 11 Dec 2026); Today and the CSV follow it. Zoom levels, jump to today, print, CSV. Items are dragged straight on the timeline ("Moving items"); the old "Reorder queue" dialog stays only as an accessible alternative for the Editor, under the lane's small menu. Quiet notes only: deliveries to confirm (Editor) and assets that can't be scheduled. **Capacity** is a small "Over capacity" chip on the lane, for the Editor only; click it to see the weeks. |
 | **Detail panel** | Click any row: owner, effort, priority, dependencies (both ways), requested vs planned, the path (Round 1 → Feedback 1 → Round 2 → Feedback 2 → Final) with each round's delivered date and file or link, notes, comments and history. The Editor edits here, with a live **ripple** (which final dates move, and by how much) before saving. |
 | **Today** (`/today`, `?date=`) | Per person, for any date: what they work on in the **morning and afternoon** (the engine's half-day allocation), what's due or delivered that day, and which assets are **in feedback** (no designer time). Waiting on others is secondary. Weekends and office closures say so. |
 | **Requested vs planned** (`/table`) | **Hidden** (owner, 11 Dec 2026): only the owner sees it, and only with Settings → "Show Requested vs planned" on (off by default). Without it, nobody (owner included) receives requested dates or variances from the API. |
@@ -25,12 +25,20 @@ Platform rules: the [overyondrdev.com Handbook](https://github.com/Overyondrdev/
 **Moving items** (owner, 12 Dec 2026: "make the items on the schedule drag and droppable"; `public/js/moves.js` holds
 the rules, shared by the Worker, which enforces them, and the browser):
 
-- **How**: drag a bar sideways to move it in half-day steps on the timeline's Mon–Fri grid, or up and down within a
-  person's lane to change its place in the queue. On a touch screen, press and hold a bar (about half a second), then
-  drag; a quick swipe still scrolls. With the keyboard, focus a bar (Tab), press **M**, then ←/→ (half a day; Shift: a
+- **How**: straight on the Timeline, no mode to switch on (owner, 12 Dec 2026: "the actual task on the main page"):
+  grab an item by its **bar or its name** and drag it sideways to move it in half-day steps on the Mon–Fri grid, or up
+  and down within a person's lane to change its place in the queue. A grip shows on hover and focus; a click without
+  movement still opens the item. On a touch screen, press and hold a bar or a name (about half a second), then drag;
+  a quick swipe still scrolls. With the keyboard, focus a bar or a name (Tab), press **M**, then ←/→ (half a day; Shift: a
   week), ↑/↓ (the queue), Enter to preview, Escape to cancel. Or **Move…** in the item's detail panel (buttons; the way
-  on a phone). While dragging, a ghost follows the pointer, a dashed outline shows where the engine will really put it,
-  and a tip says the new date.
+  on a phone). While dragging sideways, a ghost follows the pointer, a dashed outline shows where the engine will really
+  put it, and a tip says the new date.
+- **Up or down is only a priority change** (owner, 12 Dec 2026: "the entire 'when' shifts automatically based on the
+  full timeline"). The axis locks after the first few pixels: a mostly vertical drag (from a name: anything but a
+  clearly sideways one) only reorders, so a wobble never sets a start date. While it is dragged, the engine
+  recalculates the whole plan for each position it passes: every bar that would move, in that lane and in lanes that
+  depend on it, fades and a dashed outline shows its new dates; the tip counts the final dates that move. Its timing is
+  never set by hand.
 - **What a sideways move changes**: for an auto-scheduled asset, the half-day it is dropped on becomes its **earliest
   start** (`earliest_start` + `earliest_start_half`). If the engine already has the asset mid-way (a round delivered,
   or a stored current phase), the earliest start no longer applies, so the drop sets "remaining work starts no earlier
