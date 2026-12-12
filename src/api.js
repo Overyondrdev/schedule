@@ -319,6 +319,14 @@ export async function handleApi(request, env, path, user) {
       if (c !== p.capacity) { cols.capacity = c; changes.push({ field: 'Capacity', from: p.capacity, to: c }); }
     }
     if ('plan_from' in body) { const v = date(body.plan_from, 'Plan from'); if (v !== p.plan_from) { cols.plan_from = v; changes.push({ field: 'Plans from', from: p.plan_from, to: v }); } }
+    if ('time_off' in body) {
+      // Dates this person doesn't work (their lane plans nothing on them). Weekends and office holidays are dropped.
+      if (!Array.isArray(body.time_off) || body.time_off.length > 260) throw bad('Time off must be a list of dates (up to 260).');
+      const v = [...new Set(body.time_off.map((d) => date(d, 'Time off', { required: true })))]
+        .filter((d) => { const wd = new Date(`${d}T12:00:00Z`).getUTCDay(); return wd >= 1 && wd <= 5 && !(data.settings.holidays || []).includes(d); }).sort();
+      const was = p.time_off || [];
+      if (JSON.stringify(v) !== JSON.stringify(was)) { cols.time_off = JSON.stringify(v); changes.push({ field: 'Time off', from: was.join(', ') || null, to: v.join(', ') || null }); }
+    }
     if ('start_is_estimate' in body) { const v = body.start_is_estimate ? 1 : 0; if (!!v !== !!p.start_is_estimate) { cols.start_is_estimate = v; changes.push({ field: 'Start is an estimate', from: !!p.start_is_estimate, to: !!v }); } }
     if ('start' in body) {
       const v = date(body.start, 'Start');

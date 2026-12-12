@@ -2,7 +2,7 @@
 // History, Members and Settings. And the lane reorder with its ripple preview.
 import {
   $, $$, ago, api, avatar, changed, confirmDialog, dialog, fail, fmt, fmtDay, fmtLong, html, icon, isEditor, loadSchedule, nameOf,
-  personName, raw, render, ROUND, shownPlan, state, STATUS, taskById, toast, wd,
+  offRuns, parseDateList, personName, raw, render, ROUND, shownPlan, state, STATUS, taskById, toast, wd,
 } from './core.js';
 import { historyItem, openTask, openV2 } from './detail.js';
 import { movedText, preview, rippleMarkup } from './ripple.js';
@@ -29,7 +29,7 @@ export function todayView(main, date = state.today) {
     const slot = day * 2 + half;
     return working && slot >= start && slot < start + Math.round(seg.len * 2);
   };
-  const lanes = data.people.map((p) => ({ id: p.id, name: p.name, role: p.role_label, start: p.start, estimate: p.start_is_estimate }));
+  const lanes = data.people.map((p) => ({ id: p.id, name: p.name, role: p.role_label, start: p.start, estimate: p.start_is_estimate, away: (p.time_off || []).includes(date) }));
   const card = (lane) => {
     // In the timeline's group order (sections by sort), then each task's own order.
     const rank = new Map(data.sections.map((x, i) => [x.key, i]));
@@ -54,7 +54,7 @@ export function todayView(main, date = state.today) {
     const list = (items) => html`${items.map((x, i) => html`${i ? html`<br>` : ''}${x}`)}`;
     const item = (x) => html`<li><button type="button" class="link" data-open="${x.t.id}">${x.t.name}</button> <span class="muted">${x.what}</span></li>`;
     return html`<section class="card today-card" aria-labelledby="tc-${lane.id}"><h2 class="h2" id="tc-${lane.id}">${lane.name}</h2><p class="muted small">${lane.role}</p>
-${!working ? html`<p class="muted">${holiday ? 'Office closed.' : 'Not a working day.'}</p>` : lane.start && date < lane.start ? html`<p class="muted">Not started yet: starts ${fmtDay(lane.start)}${lane.estimate ? ' (estimate)' : ''}.</p>` : html`
+${!working ? html`<p class="muted">${holiday ? 'Office closed.' : 'Not a working day.'}</p>` : lane.away ? html`<p class="muted">Away (time off).</p>` : lane.start && date < lane.start ? html`<p class="muted">Not started yet: starts ${fmtDay(lane.start)}${lane.estimate ? ' (estimate)' : ''}.</p>` : html`
 <dl class="halves">${same ? html`<div><dt>All day</dt><dd>${list(halves[0])}</dd></div>`
     : html`<div><dt>Morning</dt><dd>${halves[0].length ? list(halves[0]) : html`<span class="muted">Nothing scheduled</span>`}</dd></div><div><dt>Afternoon</dt><dd>${halves[1].length ? list(halves[1]) : html`<span class="muted">Nothing scheduled</span>`}</dd></div>`}</dl>
 ${delivered.length || due.length ? html`<h3 class="h3">Due or delivered today</h3><ul class="plain">${[...delivered, ...due].map(item)}</ul>` : ''}
@@ -255,7 +255,8 @@ ${state.data.people.map((p) => html`<form class="person-form grid3" data-person=
 <div><label class="lbl" for="pp-s-${p.id}">Start date</label><input class="input" type="date" id="pp-s-${p.id}" name="start" value="${p.start || ''}"></div>
 <div><label class="lbl" for="pp-p-${p.id}">Plans from</label><input class="input" type="date" id="pp-p-${p.id}" name="plan_from" value="${p.plan_from || ''}"></div>
 <div class="end-self"><label class="check"><input type="checkbox" name="start_is_estimate" ${p.start_is_estimate ? 'checked' : ''}> Start is an estimate</label></div>
-<p class="full muted small">${p.start ? 'Changing the start moves their onboarding and every earliest start in their lane by the same number of working days.' : 'Their queue is planned from “Plans from”.'}</p>
+<div class="full"><label class="lbl" for="pp-o-${p.id}">Time off <span class="muted">(dates or ranges, comma-separated, e.g. 2026-12-21 to 2026-12-23)</span></label><textarea class="input" id="pp-o-${p.id}" name="time_off" rows="1">${offRuns(p.time_off, state.cal).map((r) => (r.from === r.to ? r.from : `${r.from} to ${r.to}`)).join(', ')}</textarea></div>
+<p class="full muted small">${p.start ? 'Changing the start moves their onboarding and every earliest start in their lane by the same number of working days.' : 'Their queue is planned from “Plans from”.'} No work is planned on their time off (office holidays are in the Calendar).</p>
 <div class="full ripple-box" aria-live="polite"></div><div class="full row end"><button type="submit" class="btn">Save ${p.name}</button></div></form>`)}</section>
 <section class="card" aria-labelledby="st-groups"><h2 class="h2" id="st-groups">Timeline groups</h2><p class="muted small">The order of the groups on the Timeline, Today, CSV and print.</p>
 <ol class="plain group-order">${state.data.sections.map((x, i, all) => html`<li data-section="${x.key}"><span>${x.title}</span> <button type="button" class="btn sm" data-sec-move="${x.key}" data-dir="-1" ${i === 0 ? 'disabled' : ''} aria-label="Move ${x.title} up">${icon('up', 16)}</button> <button type="button" class="btn sm" data-sec-move="${x.key}" data-dir="1" ${i === all.length - 1 ? 'disabled' : ''} aria-label="Move ${x.title} down">${icon('down', 16)}</button></li>`)}</ol></section>
@@ -294,13 +295,14 @@ ${state.data.people.map((p) => html`<form class="person-form grid3" data-person=
   });
   $$('.person-form', main).forEach((f) => {
     const id = f.dataset.person;
-    const body = () => ({ name: f.elements.name.value, role_label: f.elements.role_label.value, capacity: Number(f.elements.capacity.value), start: f.elements.start.value || null, plan_from: f.elements.plan_from.value || null, start_is_estimate: f.elements.start_is_estimate.checked });
+    const body = () => ({ name: f.elements.name.value, role_label: f.elements.role_label.value, capacity: Number(f.elements.capacity.value), start: f.elements.start.value || null, plan_from: f.elements.plan_from.value || null, start_is_estimate: f.elements.start_is_estimate.checked, time_off: parseDateList(f.elements.time_off.value, state.cal) });
     f.addEventListener('input', () => {
       const p = state.data.people.find((x) => x.id === id);
       const b = body();
-      if (b.start === p.start && b.plan_from === p.plan_from) { render($('.ripple-box', f), ''); return; }
+      const offSame = JSON.stringify(b.time_off) === JSON.stringify((p.time_off || []).slice().sort());
+      if (b.start === p.start && b.plan_from === p.plan_from && offSame) { render($('.ripple-box', f), ''); return; }
       // The same lane move the Worker makes: onboarding and earliest starts shift with the start.
-      const ops = [{ type: 'person', id, patch: { plan_from: b.plan_from } }];
+      const ops = [{ type: 'person', id, patch: { plan_from: b.plan_from, time_off: b.time_off.filter((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) } }];
       if (p.start && b.start && b.start !== p.start) {
         const shift = state.cal.at(b.start) - state.cal.at(p.start);
         const move = (iso) => state.cal.days[state.cal.at(iso) + shift];

@@ -156,3 +156,26 @@ test('viewers can read everything and comment, but not edit', async ({ browser }
   const r = await req(page).raw.patch('/api/tasks/gl', { data: { priority: 1 }, headers: { 'x-yondr-schedule': '1', origin: page.url().replace(/\/[^/]*$/, '') } });
   expect(r.status()).toBe(403);
 });
+
+test('the owner sets a designer’s time off in Settings: ripple preview, the lane waits it out, Today says Away', async ({ browser }) => {
+  const page = await pageAs(browser, P.owner);
+  await page.goto('/settings');
+  await settle(page);
+  const before = (await req(page).get('/api/schedule')).plan.tasks;
+  const form = page.locator('form.person-form[data-person="tess"]');
+  await form.getByLabel(/Time off/).fill('2026-12-21 to 2026-12-23');
+  await expect(form.locator('.ripple')).toContainText('final dates move');
+  await form.getByRole('button', { name: 'Save Tess Tomlin' }).click();
+  await expect(page.locator('.toast').last()).toContainText('final dates moved');
+  const s = await req(page).get('/api/schedule');
+  expect(s.people.find((p) => p.id === 'tess').time_off).toEqual(['2026-12-21', '2026-12-22', '2026-12-23']);
+  expect(s.plan.tasks.booth.final > before.booth.final).toBeTruthy();
+  await page.goto('/');
+  await settle(page);
+  await expect(page.locator('.ph .chip.away')).toHaveText('Away Dec 21–Dec 23');
+  await page.goto('/today?date=2026-12-22');
+  await settle(page);
+  await expect(page.locator('.today-card', { hasText: 'Tess Tomlin' })).toContainText('Away (time off)');
+  const h = await req(page).get('/api/history?limit=1');
+  expect(h.items[0].summary).toContain('Changed time off for Tess Tomlin');
+});

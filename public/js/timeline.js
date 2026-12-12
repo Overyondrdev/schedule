@@ -1,7 +1,7 @@
 // The timeline: a Gantt chart drawn like the reference page (percentage positions on a Mon–Fri grid; weekends take no
 // space, office closures are hatched). Every date comes from the data and the engine's plan.
 import { addDays, gridIndex, mondayOf, v2Reviews } from './engine.js';
-import { behind, commentCount, fmt, fmtDay, html, isEditor, personName, raw, shownPlan, state, wd } from './core.js';
+import { behind, commentCount, fmt, fmtDay, html, isEditor, offRuns, personName, raw, shownPlan, state, wd } from './core.js';
 
 const ORIGIN = '2026-11-30';
 export const ZOOM = { compact: 16, standard: 24, wide: 36 };
@@ -140,7 +140,9 @@ export function ganttMarkup({ zoom = 'standard', before = null } = {}) {
     const lane = data.people.find((p) => p.id === s.key);
     const ob = over.filter((o) => o.person === s.key);
     const queue = lane && list.some((t) => t.kind === 'asset');
+    const away = lane ? offRuns(lane.time_off, state.cal).filter((r) => r.to >= today) : [];
     rows += html`<div class="gr ph"><div class="gl"><span class="ph-title">${s.title}</span>
+${away.map((r) => html`<span class="chip quiet away" title="No work is planned for ${lane.name} on these days">Away ${r.from === r.to ? fmt(r.from) : `${fmt(r.from)}–${fmt(r.to)}`}</span>`)}
 ${isEditor() ? ob.map((o) => html`<button type="button" class="chip quiet cap" data-capacity="${s.key}" title="${o.demand} days of work planned for ${o.available} working days. Click for the weeks.">Over capacity ${fmt(o.from)}–${fmt(o.to)}</button>`) : ''}
 ${queue && isEditor() ? html`<button type="button" class="btn sm" data-reorder="${s.key}">Reorder queue</button>` : ''}</div><div class="gt"></div></div>`;
     for (const t of list) rows += taskRow(t, plan, before, slots);

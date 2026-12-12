@@ -147,6 +147,25 @@ test('editing validates input, refuses dependency loops, and moving a start move
   assert.ok(after.plan.tasks.inf.final > before.inf.final);
 });
 
+test('time off: the Editor sets it per person, it replans the lane, is kept in History and can be undone', async () => {
+  const env = await seeded();
+  const before = (await call(env, '/api/schedule', { as: OWNER })).data.plan.tasks;
+  assert.equal((await call(env, '/api/people/tess', { method: 'PATCH', as: OWNER, body: { time_off: ['2026-12-2x'] } })).status, 400);
+  assert.equal((await call(env, '/api/people/tess', { method: 'PATCH', as: OWNER, body: { time_off: '2026-12-21' } })).status, 400);
+  assert.equal((await call(env, '/api/people/tess', { method: 'PATCH', as: DESIGNER, body: { time_off: ['2026-12-21'] } })).status, 403);
+  const r = await call(env, '/api/people/tess', { method: 'PATCH', as: OWNER, body: { time_off: ['2026-12-23', '2026-12-21', '2026-12-22', '2026-12-26', '2026-12-25'] } });
+  assert.equal(r.status, 200);
+  assert.ok(r.data.moves.some((m) => m.id === 'booth' && m.field === 'final' && m.days > 0));
+  const after = (await call(env, '/api/schedule', { as: VIEWER })).data;
+  assert.deepEqual(after.people.find((p) => p.id === 'tess').time_off, ['2026-12-21', '2026-12-22', '2026-12-23'], 'weekends and holidays dropped, sorted');
+  assert.ok(after.plan.tasks.booth.final > before.booth.final);
+  const h = await call(env, '/api/history?limit=1', { as: VIEWER });
+  assert.match(h.data.items[0].summary, /Changed time off for Tess Tomlin/);
+  assert.equal((await call(env, '/api/people/tess', { method: 'PATCH', as: OWNER, body: { time_off: ['2026-12-21', '2026-12-22', '2026-12-23'] } })).data.unchanged, true);
+  await call(env, '/api/people/tess', { method: 'PATCH', as: OWNER, body: { time_off: [] } });
+  assert.equal((await call(env, '/api/schedule', { as: OWNER })).data.plan.tasks.booth.final, before.booth.final);
+});
+
 test('comments: threads, @mentions to the inbox, replies, the owner adjusts from a thread and it resolves with a link', async () => {
   const env = await seeded();
   const q = await call(env, '/api/comments', { method: 'POST', as: VIEWER, body: { target_type: 'task', target_id: 'booth', part: 'round2', body: 'Can Round 2 move a day earlier? @Ada Owner', mentions: [OWNER, 'someone@overyondr.com'] } });

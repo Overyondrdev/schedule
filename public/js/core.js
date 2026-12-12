@@ -111,6 +111,26 @@ export function todayIso() {
 const d12 = (iso) => new Date(`${iso}T12:00:00Z`);
 export const fmt = (iso, opts = { month: 'short', day: 'numeric' }) => (iso ? d12(iso).toLocaleDateString('en-US', { ...opts, timeZone: 'UTC' }) : '—');
 export const fmtDay = (iso) => fmt(iso, { weekday: 'short', month: 'short', day: 'numeric' });
+/** A person's time off as runs of back-to-back working days: [{ from, to }] (a weekend or office closure doesn't break a run). */
+export function offRuns(dates, cal) {
+  const runs = [];
+  for (const d of [...(dates || [])].sort()) {
+    const last = runs[runs.length - 1];
+    if (last && cal.isWorking(d) && cal.at(d) - cal.at(last.to) === 1) last.to = d; else runs.push({ from: d, to: d });
+  }
+  return runs;
+}
+/** "12-21, 2026-12-22" or ranges "2026-12-21 to 2026-12-23" / "2026-12-21..2026-12-23" → working days (sorted, unique). */
+export function parseDateList(text, cal) {
+  const out = new Set();
+  const parts = String(text || '').split(/[,;\n]+/).map((x) => x.trim()).filter(Boolean);
+  for (const part of parts) {
+    const m = part.match(/^(\d{4}-\d{2}-\d{2})\s*(?:to|\.\.|–|—)\s*(\d{4}-\d{2}-\d{2})$/);
+    if (m) { for (let i = cal.at(m[1]); i >= 0 && i < cal.days.length && cal.days[i] <= m[2]; i++) out.add(cal.days[i]); continue; }
+    for (const d of part.split(/\s+/)) out.add(d);
+  }
+  return [...out].sort();
+}
 export const fmtLong = (iso) => fmt(iso, { weekday: 'long', month: 'long', day: 'numeric' });
 export function ago(ts) {
   const s = (Date.now() - Date.parse(ts)) / 1000;
