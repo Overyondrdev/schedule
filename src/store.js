@@ -55,7 +55,7 @@ export async function loadAll(env, { archived = false } = {}) {
   const settings = await loadSettings(env);
   return {
     settings,
-    people: people.results.map((p) => ({ ...p, capacity: Number(p.capacity), start_is_estimate: !!p.start_is_estimate })),
+    people: people.results.map((p) => ({ ...p, capacity: Number(p.capacity), start_is_estimate: !!p.start_is_estimate, time_off: parseJson(p.time_off, []) })),
     sections: sections.results,
     tasks: tasks.results.map((r) => taskFromRow(r, deps.results)),
     actuals: actuals.results,

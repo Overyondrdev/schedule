@@ -125,3 +125,40 @@ test('capacity: a part-time person is overbooked sooner', () => {
   assert.equal(capacityWarnings([{ id: 'p', capacity: 1 }], loads, cal).length, 0);
   assert.equal(capacityWarnings([{ id: 'p', capacity: 0.5 }], loads, cal).length, 1);
 });
+
+// Per-person time off (owner, 12 Dec 2026): the designer's office is closed Dec 21–23 (the office holidays cover
+// Dec 24 – Jan 1). The seed has none, so the acceptance test above is unchanged.
+test('time off: no work on those days, the lane waits them out, and capacity leaves them out', () => {
+  const OFF = ['2026-12-21', '2026-12-22', '2026-12-23'];
+  const { plan: base } = planFor(SEED);
+  const { r, plan } = planFor(SEED, [], (rec) => { rec.people.find((p) => p.id === 'tess').time_off = OFF; return rec; });
+  const cal = calendarFor({ calendar: { holidays: SEED.calendar.holidays } });
+  const covered = (seg) => { const out = []; let slot = cal.at(seg.date) * 2 + seg.off * 2; for (let k = 0; k < seg.len * 2; k++, slot++) out.push(cal.days[slot >> 1]); return out; };
+  for (const t of r.tasks.filter((x) => x.owner === 'tess' && x.kind === 'asset')) {
+    const days = plan.tasks[t.id].segments.filter((s) => s.type !== 'rng').flatMap(covered);
+    assert.ok(!days.some((d) => OFF.includes(d)), `${t.id} works on a day off`);
+  }
+  // Before: the booth's Round 2 ran on Dec 22; now it waits for Jan 4, and nothing in the lane finishes earlier.
+  assert.ok(base.tasks.booth.segments.some((s) => s.date === '2026-12-22'));
+  assert.ok(plan.tasks.booth.final > base.tasks.booth.final);
+  for (const t of r.tasks.filter((x) => x.owner === 'tess' && x.kind === 'asset')) assert.ok(plan.tasks[t.id].final >= base.tasks[t.id].final, t.id);
+  // Feedback is the reviewer's time: a feedback day may still fall on the designer's day off.
+  assert.ok(Object.values(plan.tasks).some((p) => p.owner === 'tess' && (p.feedback || []).some((d) => OFF.includes(d))));
+  // Other lanes don't plan around someone else's time off.
+  assert.deepEqual(plan.tasks.inf.segments, base.tasks.inf.segments);
+});
+
+test('time off: capacity counts only the days a person works; weekends and holidays in the list are ignored', () => {
+  const cal = buildCalendar(['2026-12-25'], '2026-11-30', '2027-03-01');
+  const loads = new Map([['a', new Map([[cal.at('2026-12-14'), 1], [cal.at('2026-12-15'), 1], [cal.at('2026-12-16'), 1]])]]);
+  const people = (off) => [{ id: 'a', capacity: 1, time_off: off }];
+  assert.equal(capacityWarnings(people([]), loads, cal).length, 0);
+  const w = capacityWarnings(people(['2026-12-17', '2026-12-18', '2026-12-16']), loads, cal);
+  assert.equal(w.length, 1);
+  assert.equal(w[0].available, 2);
+  assert.equal(w[0].demand, 3);
+  // Dates that aren't working days anyway change nothing in the plan.
+  const { plan: base } = planFor(SEED);
+  const { plan } = planFor(SEED, [], (rec) => { rec.people.find((p) => p.id === 'tess').time_off = ['2026-12-19', '2026-12-25']; return rec; });
+  assert.deepEqual(plan.tasks, base.tasks);
+});

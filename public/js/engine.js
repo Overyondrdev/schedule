@@ -17,6 +17,9 @@
 //   the Sr. Brand Designer Jan 25 = the working day after five days of onboarding from Jan 18).
 // - Lanes are planned in dependency order (a lane whose tasks wait on another lane's finals goes after it).
 // - A task with no earliest start that waits on another lane's final starts the working day after that final.
+// - Per-person time off (`person.time_off`: dates; owner, 12 Dec 2026): that person's lane plans no work on those
+//   days and their capacity leaves them out. Office holidays stay on the shared calendar (feedback days skip them too);
+//   a feedback day can fall on a day the designer is off, because feedback is the reviewer's time, not theirs.
 
 export const PHASES = ['round1', 'round2', 'final'];
 const SHORT = { round1: 'r1', round2: 'r2', final: 'fin' };
@@ -85,9 +88,10 @@ export function taskState(task, actuals, cal) {
 // ---------------------------------------------------------------- one lane (the reference's schedule_lane)
 /**
  * tasks: this lane's auto-scheduled tasks sorted by priority. `external`: finals ({id: slot}) and round-2 starts
- * ({id: slot}) of tasks in lanes already planned, for cross-lane dependencies.
+ * ({id: slot}) of tasks in lanes already planned, for cross-lane dependencies. `off`: working-day indexes this
+ * person doesn't work (their time off): no half-day of those days is given to any task.
  */
-export function scheduleLane(tasks, cal, startSlot, { external = { finals: {}, r2: {} }, states = {} } = {}) {
+export function scheduleLane(tasks, cal, startSlot, { external = { finals: {}, r2: {} }, states = {}, off = null } = {}) {
   const slotOf = (iso) => cal.at(iso) * 2;
   const st = {};
   for (const t of tasks) {
@@ -123,6 +127,7 @@ export function scheduleLane(tasks, cal, startSlot, { external = { finals: {}, r
 
   const total = cal.days.length * 2;
   for (let slot = startSlot; slot < total; slot++) {
+    if (off && off.has(slot >> 1)) continue; // away that day
     let open = false;
     for (const t of tasks) {
       const s = st[t.id];
@@ -159,6 +164,13 @@ function laneStart(person, tasks, cal) {
     }
   }
   return slot;
+}
+
+/** A person's time off as a Set of working-day indexes (dates that aren't working days anyway are ignored). */
+export function offDays(person, cal) {
+  const out = new Set();
+  for (const d of (person && person.time_off) || []) if (cal.isWorking(d)) out.add(cal.index.get(d));
+  return out;
 }
 
 /** Lanes ordered so that a lane comes after the lanes it depends on (stable: people order, then first seen). */
@@ -259,7 +271,8 @@ export function computePlan(model) {
       const fins = cross.map((d) => external.finals[d.task]);
       if (cross.length && fins.every((f) => f != null)) t.earliest_start = cal.days[Math.floor((Math.max(...fins) - 1) / 2) + 1];
     }
-    const st = scheduleLane(list, cal, laneStart(personOf.get(owner), tasks, cal), { external, states });
+    const off = offDays(personOf.get(owner), cal);
+    const st = scheduleLane(list, cal, laneStart(personOf.get(owner), tasks, cal), { external, states, off: off.size ? off : null });
     for (const t of list) {
       const s = st[t.id];
       const state = states[t.id];
@@ -323,7 +336,7 @@ export function computePlan(model) {
 
 /**
  * Overbooked windows: per person and working week (Mon–Fri), the days of work planned against the working days they
- * have (× capacity, from their start date). Back-to-back overbooked weeks join into one window.
+ * have (× capacity, from their start date, without their time off). Back-to-back overbooked weeks join into one window.
  */
 export function capacityWarnings(people, loads, cal) {
   const out = [];
@@ -331,6 +344,7 @@ export function capacityWarnings(people, loads, cal) {
     const m = loads.get(p.id);
     if (!m) continue;
     const cap = p.capacity == null ? 1 : Number(p.capacity);
+    const away = new Set(p.time_off || []);
     const weeks = new Map();
     for (const [day, amount] of [...m.entries()].sort((a, b) => a[0] - b[0])) {
       const wk = mondayOf(cal.days[day]);
@@ -342,7 +356,7 @@ export function capacityWarnings(people, loads, cal) {
       let avail = 0;
       for (let i = 0; i < 5; i++) {
         const d = addDays(w.week, i);
-        if (cal.isWorking(d) && (!p.start || d >= p.start)) avail += cap;
+        if (cal.isWorking(d) && (!p.start || d >= p.start) && !away.has(d)) avail += cap;
       }
       w.available = avail;
       w.over = w.demand > avail + 1e-9;

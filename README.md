@@ -20,7 +20,7 @@ Platform rules: the [overyondrdev.com Handbook](https://github.com/Overyondrdev/
 | **Website V2** (`/v2`) | The separate 10-week plan, with two review days on each phase and the high-end range on Build. |
 | **Questions** (`/questions`) | The owner's inbox: every unresolved comment (with **Adjust this item**) and personal notifications (mentions, replies, proposals, new guest devices). No pre-filled "open items" (owner: "this is day 1 and everything is up for debate"). |
 | **History** (`/history`) | Every change: who, what, when, and the dates it moved. Access changes (members, guest sign-ins, devices) are for the Editor only. |
-| **Members**, **Settings** | Editor only: who has access and their role, guest devices; the calendar (holidays, flagged days), people and lanes, the order of the timeline groups, key dates, new items, the baseline, "Show Requested vs planned", seed import, CSV. |
+| **Members**, **Settings** | Editor only: who has access and their role, guest devices; the calendar (holidays, flagged days), people and lanes (incl. each person's **time off**), the order of the timeline groups, key dates, new items, the baseline, "Show Requested vs planned", seed import, CSV. |
 
 **What-if**: on the timeline, *What-if* lets anyone try edits and reorders on a copy (the engine runs in the
 browser). The timeline marks what would move and by how much, and nothing is saved.
@@ -90,6 +90,10 @@ The Worker enforces roles (`src/api.js`); the page only hides controls. Anyone s
 A port of the handoff's `reference_scheduler.py`, the same module in the Worker and the browser:
 
 - Calendar: Mon–Fri minus holidays (editable); flagged days (MLK, Presidents' Day) count as working days.
+- **Time off** (owner, 12 Dec 2026): per person, the dates they don't work (Settings → People and lanes; dates or
+  ranges such as `2026-12-21 to 2026-12-23`). Their lane plans no half-day on those days and their capacity leaves them
+  out; office holidays stay in the calendar. A feedback day can still fall on a designer's day off (feedback is the
+  reviewer's time). The lane shows a quiet "Away Dec 21–Dec 23" chip and Today says "Away (time off)".
 - Every asset: Round 1 → one-day feedback → Round 2 → one-day feedback → Final. A feedback day is the full working day
   after a round is delivered, and the designer works on other assets during it.
 - Per person, each half-day goes to the highest-priority task that is ready (earliest start passed, not waiting on
@@ -130,7 +134,7 @@ reference scheduler gives the same finals on it.
 ## API (all `/api/*`; changes need `X-Yondr-Schedule: 1` and this site's Origin)
 
 `GET me`, `GET schedule` (data + plan + comment counts) · `POST tasks`, `PATCH tasks/<id>` (with optional
-`resolve_comment`), `POST tasks/<id>/archive|restore` · `PUT lanes/<person>/order` · `PATCH people/<id>` ·
+`resolve_comment`), `POST tasks/<id>/archive|restore` · `PUT lanes/<person>/order` · `PATCH people/<id>` (incl. `time_off`: a list of dates) ·
 `POST tasks/<id>/actuals` (delivered / feedback_received / feedback_late / attachment) ·
 `POST actuals/<id>/confirm|decline|withdraw` · `POST tasks/<id>/files?name=` (raw body, ≤ 50 MB), `GET /files/<id>` ·
 `PATCH settings` (incl. `show_requested`, `guest_email_confirmation`) · `POST baseline` · `POST milestones`,
