@@ -4,7 +4,7 @@
 //   /questions  Open questions and the inbox                       /history    Every change
 //   /members    Who has access (Editor)                            /settings   Calendar, people, key dates (Editor)
 import { computePlan } from './js/engine.js';
-import { $, $$, api, changed, confirmDialog, dialog, fail, fmt, fmtDay, html, icon, isEditor, loadSchedule, nameOf, onChange, personName, raw, render, scenarioModel, showRequested, shownPlan, state, taskById, todayIso, toast, wd } from './js/core.js';
+import { $, $$, api, changed, confirmDialog, dialog, fail, fmt, fmtDay, html, icon, isEditor, loadSchedule, nameOf, newPage, onChange, personName, raw, render, scenarioModel, showRequested, shownPlan, state, taskById, todayIso, toast, wd } from './js/core.js';
 import { openMilestone, openTask, openV2 } from './js/detail.js';
 import { ganttMarkup, legend, linkFrames, ZOOM } from './js/timeline.js';
 import { installMoves, reviewRequest } from './js/drag.js';
@@ -47,6 +47,7 @@ function route() {
   document.title = `${title} · Brand Schedule`;
   $$('.nav a').forEach((a) => { if (a.getAttribute('href') === path) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   main.onclick = null;
+  newPage();
   closeTour();
   view(main);
   const t = $('#page-title', main);

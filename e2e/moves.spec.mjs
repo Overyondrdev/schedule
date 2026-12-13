@@ -440,3 +440,24 @@ for (const [label, viewport] of [['desktop', { width: 1280, height: 900 }], ['37
     await expect(card).toBeVisible();
   });
 }
+
+// A page that is still loading never paints over the page the person went to (staging flake, 13 Dec 2026): History's
+// list is held back until after "?" has opened the timeline, then released.
+test('a slow page load does not paint over the page you moved to', async ({ browser }) => {
+  const page = await pageAs(browser, P.staff, opts({ tour: true }));
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.route(/\/api\/history(\?|$)/, async (r) => { await held; await r.fallback(); });
+  await page.goto('/history');
+  await settle(page); // History's heading is on screen; its list is still loading
+  await expect(page.locator('#page-title')).toHaveText('Every change');
+  await page.locator('#tour-btn').click();
+  await expect(page.locator('#page-title')).toHaveText('Timeline');
+  const loaded = page.waitForResponse(/\/api\/history(\?|$)/);
+  release();
+  await loaded;
+  await page.evaluate(() => new Promise((r) => { requestAnimationFrame(() => requestAnimationFrame(r)); }));
+  await expect(page.locator('#page-title')).toHaveText('Timeline');
+  await expect(page.locator('.tour[role=dialog]')).toBeVisible();
+  await expect(page.locator('.h-item')).toHaveCount(0);
+});

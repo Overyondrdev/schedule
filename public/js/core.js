@@ -48,6 +48,14 @@ export const onChange = (fn) => { listeners.add(fn); return () => listeners.dele
 export const changed = (what) => listeners.forEach((fn) => { try { fn(what); } catch (e) { console.error(e); } });
 export const isEditor = () => !!(state.me && state.me.editor);
 
+// Which page is on screen. route() starts a new one; a view or handler that awaited something checks it is still on
+// its page before it draws, so a slow load never paints over the page the person has gone to since (e.g. History
+// finishing its load after "?" opened the Timeline).
+let pageNo = 0;
+export const newPage = () => { pageNo += 1; };
+/** A check, taken when a view starts drawing: true while that page is still the one on screen. */
+export const onPage = () => { const n = pageNo; return () => n === pageNo; };
+
 // ---------- API ----------
 export class ApiError extends Error { constructor(status, message, data) { super(message); this.status = status; this.data = data; } }
 export async function api(path, { method = 'GET', body, raw: rawBody, headers = {} } = {}) {
