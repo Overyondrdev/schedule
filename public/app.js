@@ -47,6 +47,7 @@ function route() {
   document.title = `${title} · Brand Schedule`;
   $$('.nav a').forEach((a) => { if (a.getAttribute('href') === path) a.setAttribute('aria-current', 'page'); else a.removeAttribute('aria-current'); });
   main.onclick = null;
+  state.page += 1; // a page still loading from before must not draw over this one (onPage in core.js)
   closeTour();
   view(main);
   const t = $('#page-title', main);

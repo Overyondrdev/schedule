@@ -2,7 +2,7 @@
 // History, Members and Settings. And the lane reorder with its ripple preview.
 import {
   $, $$, ago, api, avatar, changed, confirmDialog, dialog, fail, fmt, fmtDay, fmtLong, html, icon, isEditor, loadSchedule, nameOf,
-  offRuns, parseDateList, personName, raw, render, ROUND, shownPlan, state, STATUS, taskById, toast, wd,
+  offRuns, onPage, parseDateList, personName, raw, render, ROUND, shownPlan, state, STATUS, taskById, toast, wd,
 } from './core.js';
 import { reviewRequest } from './drag.js';
 import { historyItem, openTask, openV2 } from './detail.js';
@@ -115,9 +115,12 @@ ${v2Markup()}`);
 
 // ---------------------------------------------------------------- Questions: the owner's inbox
 export async function questionsView(main) {
+  const here = onPage();
   render(main, html`${pageHead('Questions', 'Open questions', '')}<p class="muted">Loading…</p>`);
   let q; let inbox;
-  try { [q, inbox] = await Promise.all([api('questions'), api('inbox'), loadSchedule()]); } catch (e) { fail(e); return; }
+  try { [q, inbox] = await Promise.all([api('questions'), api('inbox'), loadSchedule()]); } catch (e) { if (here()) fail(e); return; }
+  if (!here()) return;
+  const again = () => { if (here()) questionsView(main); }; // re-render after a change, unless the person left
   const targetLabel = (c) => ({ task: '', milestone: 'Key date · ', v2: 'Website V2 · ' })[c.target_type] || '';
   const unread = inbox.items.filter((n) => !n.read_at);
   render(main, html`${pageHead('Questions', 'Open questions', '')}
@@ -136,15 +139,15 @@ ${inbox.items.length ? html`<ul class="inbox">${inbox.items.slice(0, 40).map((n)
     const b = e.target.closest('button');
     if (!b) return;
     try {
-      if (b.dataset.review) { const req = (state.data.move_requests || []).find((x) => x.id === b.dataset.review); if (req) reviewRequest(req, { onDone: () => questionsView(main) }); else toast('That request was already decided.'); }
-      else if (b.dataset.withdrawMove) { await api(`moves/${b.dataset.withdrawMove}/withdraw`, { method: 'POST', body: {} }); toast('Withdrawn.'); await loadSchedule(); questionsView(main); }
+      if (b.dataset.review) { const req = (state.data.move_requests || []).find((x) => x.id === b.dataset.review); if (req) reviewRequest(req, { onDone: () => again() }); else toast('That request was already decided.'); }
+      else if (b.dataset.withdrawMove) { await api(`moves/${b.dataset.withdrawMove}/withdraw`, { method: 'POST', body: {} }); toast('Withdrawn.'); await loadSchedule(); again(); }
       else if (b.dataset.adjust) openTask(b.dataset.id, { adjust: b.dataset.adjust, about: q.threads.find((c) => c.id === b.dataset.adjust) });
       else if (b.dataset.q) {
         if (b.dataset.type === 'task') openTask(b.dataset.id, { tab: 'comments', part: b.dataset.part || null });
         else if (b.dataset.type === 'v2') openV2(b.dataset.id);
         else { const { openMilestone } = await import('./detail.js'); openMilestone(b.dataset.id); }
-      } else if (b.dataset.resolve) { await api(`comments/${b.dataset.resolve}/resolve`, { method: 'POST', body: {} }); toast('Resolved.'); questionsView(main); }
-      else if (b.hasAttribute('data-read-all')) { await api('inbox/read', { method: 'POST', body: {} }); state.me.unread = 0; changed('inbox'); questionsView(main); }
+      } else if (b.dataset.resolve) { await api(`comments/${b.dataset.resolve}/resolve`, { method: 'POST', body: {} }); toast('Resolved.'); again(); }
+      else if (b.hasAttribute('data-read-all')) { await api('inbox/read', { method: 'POST', body: {} }); state.me.unread = 0; changed('inbox'); again(); }
       else if (b.dataset.nOpen) { await api('inbox/read', { method: 'POST', body: { ids: [Number(b.dataset.n)] } }); openTask(b.dataset.nOpen, { tab: /^move|moved/.test(b.dataset.kind || '') ? 'details' : 'comments' }); }
     } catch (err) { fail(err); }
   };
@@ -166,9 +169,11 @@ ${reqs.length ? html`<ul class="threads">${reqs.map((r) => html`<li class="q-car
 
 // ---------------------------------------------------------------- History
 export async function historyView(main) {
+  const here = onPage();
   render(main, html`${pageHead('History', 'Every change', '')}<p class="muted">Loading…</p>`);
   try {
     const { items } = await api('history?limit=200');
+    if (!here()) return;
     render(main, html`${pageHead('History', 'Every change', '')}
 ${items.length ? html`<ol class="hist big">${items.map((h) => html`${historyItem(h)}`)}</ol>` : html`<div class="empty"><h3>No changes yet</h3></div>`}`);
     $$('.h-item', main).forEach((li) => {
@@ -182,14 +187,17 @@ ${items.length ? html`<ol class="hist big">${items.map((h) => html`${historyItem
     });
     main.onclick = (e) => { const b = e.target.closest('[data-open]'); if (b) openTask(b.dataset.open); };
     if (location.hash.startsWith('#h-')) { const el = $(location.hash, main); if (el) { el.classList.add('target'); el.scrollIntoView({ block: 'center' }); } }
-  } catch (e) { fail(e); }
+  } catch (e) { if (here()) fail(e); }
 }
 
 // ---------------------------------------------------------------- Members (Editor)
 export async function membersView(main) {
+  const here = onPage();
   render(main, html`${pageHead('Members', 'Who can open the schedule', '')}<p class="muted">Loading…</p>`);
   let d;
-  try { d = await api('members'); } catch (e) { fail(e); return; }
+  try { d = await api('members'); } catch (e) { if (here()) fail(e); return; }
+  if (!here()) return;
+  const again = () => { if (here()) membersView(main); }; // re-render after a change, unless the person left
   const lanes = state.data.people;
   const transport = { resend: 'email through Resend', cloudflare: 'email through Cloudflare Email Routing, verified addresses only', outbox: 'staging keeps emails in the Outbox', off: 'not set up yet' }[d.email_transport];
   const role = (m) => (m.owner ? 'Editor (owner)' : m.role === 'contributor' ? `Contributor · ${personName(m.lane)}’s lane` : m.role === 'editor' ? 'Editor (staging)' : 'Viewer');
@@ -217,14 +225,14 @@ ${d.devices.length ? html`<ul class="plain devices">${d.devices.map((x) => html`
     try {
       if (e.target.checked && d.email_transport === 'off' && !(await confirmDialog({ title: 'No email sending yet', text: 'Guests won’t receive a link until an email service is set up, so they can’t sign in. Turn it on anyway?', ok: 'Turn on' }))) { e.target.checked = false; return; }
       await api('settings', { method: 'PATCH', body: { guest_email_confirmation: e.target.checked } });
-      toast(e.target.checked ? 'Guests now confirm their email.' : 'Guests sign in with their email address.'); membersView(main);
+      toast(e.target.checked ? 'Guests now confirm their email.' : 'Guests sign in with their email address.'); again();
     } catch (err) { fail(err); }
   });
   const form = $('#add-member', main);
   form.addEventListener('submit', async (e) => {
     e.preventDefault();
     const fd = Object.fromEntries(new FormData(form));
-    try { const r = await api('members', { method: 'POST', body: fd }); toast(r.kind === 'guest' ? 'Added. Now make them a sign-in link.' : 'Added. They can sign in with Google now.'); await refreshMe(); membersView(main); } catch (err) { fail(err); }
+    try { const r = await api('members', { method: 'POST', body: fd }); toast(r.kind === 'guest' ? 'Added. Now make them a sign-in link.' : 'Added. They can sign in with Google now.'); await refreshMe(); again(); } catch (err) { fail(err); }
   });
   main.onclick = async (e) => {
     const b = e.target.closest('button');
@@ -232,11 +240,11 @@ ${d.devices.length ? html`<ul class="plain devices">${d.devices.map((x) => html`
     try {
       if (b.dataset.remove) {
         if (!(await confirmDialog({ title: 'Remove access?', text: `${nameOf(b.dataset.remove)} won’t be able to open the schedule. Their comments stay.`, ok: 'Remove', danger: true }))) return;
-        await api(`members/${encodeURIComponent(b.dataset.remove)}/remove`, { method: 'POST', body: {} }); toast('Removed.'); await refreshMe(); membersView(main);
+        await api(`members/${encodeURIComponent(b.dataset.remove)}/remove`, { method: 'POST', body: {} }); toast('Removed.'); await refreshMe(); again();
       } else if (b.dataset.restore) {
-        await api(`members/${encodeURIComponent(b.dataset.restore)}/restore`, { method: 'POST', body: {} }); toast('Restored.'); await refreshMe(); membersView(main);
+        await api(`members/${encodeURIComponent(b.dataset.restore)}/restore`, { method: 'POST', body: {} }); toast('Restored.'); await refreshMe(); again();
       } else if (b.dataset.revoke) {
-        await api(`devices/${b.dataset.revoke}/revoke`, { method: 'POST', body: {} }); toast('That device is signed out.'); membersView(main);
+        await api(`devices/${b.dataset.revoke}/revoke`, { method: 'POST', body: {} }); toast('That device is signed out.'); again();
       } else if (b.dataset.editM) {
         const m = d.members.find((x) => x.email === b.dataset.editM);
         const dlg = dialog({ title: `Change ${m.name || nameOf(m.email)}’s access`, body: html`<form class="grid2" novalidate>
@@ -246,7 +254,7 @@ ${d.devices.length ? html`<ul class="plain devices">${d.devices.map((x) => html`
 <div class="full dlg-foot"><button type="submit" class="btn primary">Save</button></div></form>` });
         $('form', dlg).addEventListener('submit', async (ev) => {
           ev.preventDefault();
-          try { await api(`members/${encodeURIComponent(m.email)}`, { method: 'PATCH', body: Object.fromEntries(new FormData(ev.target)) }); dlg.close(); toast('Saved.'); await refreshMe(); membersView(main); } catch (err) { fail(err); }
+          try { await api(`members/${encodeURIComponent(m.email)}`, { method: 'PATCH', body: Object.fromEntries(new FormData(ev.target)) }); dlg.close(); toast('Saved.'); await refreshMe(); again(); } catch (err) { fail(err); }
         });
       }
     } catch (err) { fail(err); }
