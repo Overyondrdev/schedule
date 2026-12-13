@@ -16,8 +16,10 @@ import { accessFor, identify } from './auth.js';
 import { ensureSchema } from './schema.js';
 
 export const HUB_PREFIX = '/api/hub/';
+/** The URL without trailing slashes (a loop, not a regex: no slow backtracking on odd input). */
+const noSlash = (u) => { let s = String(u); while (s.endsWith('/')) s = s.slice(0, -1); return s; };
 const MAX = 10;
-const base = (env) => String(env.APP_URL || 'https://schedule.overyondrdev.com').replace(/\/+$/, '');
+const base = (env) => noSlash(env.APP_URL || 'https://schedule.overyondrdev.com');
 const today = () => new Date().toISOString().slice(0, 10);
 const plus = (d, n) => new Date(Date.parse(d + 'T00:00:00Z') + n * 864e5).toISOString().slice(0, 10);
 const NONE = { portal: 'schedule', role: null, unread: 0, counts: {}, needs_you: [], key_dates: [] };
