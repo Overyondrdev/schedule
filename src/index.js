@@ -23,6 +23,10 @@ import { isStaging, stagingRoute, withRibbon } from './staging.js';
 import { FILES } from './static.generated.js';
 import { record } from './store.js';
 import { retry } from './util.js';
+import { HUB_PREFIX } from './hub.js';
+// The Yondr home's hub API (src/hub.js) lives on the binding-only entrypoint `Hub`: only a Worker with a service binding
+// { entrypoint: "Hub" } reaches it; on the public host /api/hub/* is a plain 404.
+export { Hub } from './hub.js';
 import { serveFont } from './yondr-fonts.js';
 
 const PUBLIC_FILE = /^\/(robots\.txt|pages\.css|brand\/[\w./-]+)$/;
@@ -79,6 +83,7 @@ async function handle(request, env, ctx, out) {
     const read = method === 'GET' || method === 'HEAD';
     try {
       if (read && PUBLIC_FILE.test(path)) return serveStatic(request, path);
+      if (path.startsWith(HUB_PREFIX)) return notFound();
       await ensureSchema(env.DB);
       if (method === 'GET' && path === '/api/ops/health') return await opsHealth(request, env);
 
