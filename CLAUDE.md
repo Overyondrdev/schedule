@@ -54,6 +54,7 @@ comment). README.md has every feature, the engine, sign-in, roles, data, API, se
 - Front end: no inline scripts or `style=`; render with `html`/`render()` from `public/js/core.js`; brand tokens in
   `public/app.css` (brand type Exposure + Milling from the shared `public/yondr-type.css`, the handoff palette; Lichen never as text on light); light and dark;
   every drag has a keyboard alternative; works at 375 px; `prefers-reduced-motion`.
+  A page that awaits the network takes `onPage()` (core.js) first and doesn't render once the person has left it.
 - No runtime dependencies (ask first). Dev dependencies: `wrangler`, `@playwright/test`. Keep `public/` < 1 MB.
 - **Docs move with code**: README.md, and the handbook in overyondr-website-v1 when the platform picture changes.
 
