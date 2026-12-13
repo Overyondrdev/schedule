@@ -402,41 +402,4 @@ test('impact: a move request shows the same summary in the owner’s inbox, reca
   await ishot(owner, '5-move-request-in-owner-inbox');
 });
 
-// The brief tour (public/js/tour.js): once per person on first visit, four one-line steps on the real timeline, "?" again.
-const tshot = async (page, name) => { if (SHOTS) await page.screenshot({ path: `${SHOTS}/tour-${name}.png` }); };
-for (const [label, viewport] of [['desktop', { width: 1280, height: 900 }], ['375', { width: 375, height: 800 }]]) {
-  test(`tour (${label}): shown once, four steps on the real timeline, re-opened from "?"`, async ({ browser }) => {
-    const page = await pageAs(browser, P.staff, opts({ viewport, tour: true }));
-    await page.goto('/');
-    await settle(page);
-    const card = page.locator('.tour[role=dialog]');
-    await expect(card).toBeVisible();
-    const texts = ['Drag a bar sideways to change when.', 'Drag a name up or down to change the order. Dates reflow.', 'Click any item to open details and comment.', 'Items in progress need the owner’s OK: your move becomes a request.'];
-    for (const [i, t] of texts.entries()) {
-      await expect(card.locator('.tour-text')).toHaveText(t);
-      await expect(card.locator('.tour-step')).toHaveText(`${i + 1} / 4`);
-      await expect(page.locator('.tour-target')).toHaveCount(1);
-      await expect(card.getByRole('button', { name: i === 3 ? 'Done' : 'Next' })).toBeFocused();
-      await page.waitForTimeout(400);
-      if (label === 'desktop' || i < 2) await tshot(page, `${label}-${i + 1}`);
-      await card.getByRole('button', { name: i === 3 ? 'Done' : 'Next' }).click();
-    }
-    await expect(card).toHaveCount(0);
-    await expect(page.locator('.tour-target')).toHaveCount(0);
-    const sideways = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
-    expect(sideways).toBeLessThanOrEqual(0);
-    await page.reload();
-    await settle(page);
-    await expect(card).toHaveCount(0); // once only
-    await page.locator('#tour-btn').click();
-    await expect(card).toBeVisible();
-    await page.keyboard.press('Escape');
-    await expect(card).toHaveCount(0);
-    // From another page, "?" goes to the timeline first.
-    await page.goto('/history');
-    await settle(page);
-    await page.locator('#tour-btn').click();
-    await expect(page.locator('#page-title')).toHaveText('Timeline');
-    await expect(card).toBeVisible();
-  });
-}
+// The tour: e2e/tour.spec.mjs.

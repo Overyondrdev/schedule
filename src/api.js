@@ -18,6 +18,7 @@ import { newId, nowIso, parseJson, sha256Hex, str } from './util.js';
 import { today } from './clock.js';
 import { uploadFile } from './files.js';
 import { movesRoute, pendingMoves } from './moves.js';
+import { tourGet, tourSave } from './tour.js';
 
 const requireEditor = (user) => { if (!user.editor) throw forbidden(); };
 const KINDS = new Set(['asset', 'manual', 'window', 'external', 'onboarding']);
@@ -214,6 +215,12 @@ export async function handleApi(request, env, path, user) {
   if (path === 'me' && method === 'GET') {
     const unread = await env.DB.prepare('SELECT COUNT(*) AS n FROM inbox WHERE email = ? AND read_at IS NULL').bind(user.email).first();
     return json({ ...user, members: await membersForUser(env), unread: unread ? unread.n : 0 });
+  }
+
+  // The tour (src/tour.js): which version this person has seen (CSRF is checked before handleApi).
+  if (path === 'tour' && (method === 'GET' || method === 'POST')) {
+    const t = method === 'GET' ? await tourGet(env.DB, user.email, request.url) : await tourSave(env.DB, user.email, await request.json().catch(() => null));
+    return json(t.body, t.status);
   }
 
   if (path === 'schedule' && method === 'GET') {
