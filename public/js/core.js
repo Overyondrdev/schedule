@@ -42,7 +42,11 @@ export const icon = (name, size = 18) => raw(`<svg class="i" width="${size}" hei
 export const state = {
   me: null, data: null, plan: null, cal: null,
   scenario: null, // what-if: { ops: [...], plan } while exploring (nothing is saved)
+  page: 0, // bumped by every navigation, so a page that loads data can tell it was left meanwhile (see onPage)
 };
+/** A page that awaits the network takes this first; it returns false once the person has gone to another page, and
+ * the page must then not render (it would draw over the page they went to). */
+export const onPage = () => { const n = state.page; return () => n === state.page; };
 const listeners = new Set();
 export const onChange = (fn) => { listeners.add(fn); return () => listeners.delete(fn); };
 export const changed = (what) => listeners.forEach((fn) => { try { fn(what); } catch (e) { console.error(e); } });

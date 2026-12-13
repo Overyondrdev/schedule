@@ -59,11 +59,24 @@ test('viewer, first visit: four steps on the real timeline, once; "?" replays it
   await expect(card(page)).toBeVisible();
   await page.keyboard.press('Escape');
   await expect(card(page)).toHaveCount(0);
+  // From another page, "?" goes to the timeline first, even while that page is still loading: History's late answer
+  // must not draw over the timeline (it did on staging's slower network; state.page / onPage in core.js). The delay
+  // makes the race happen every time.
+  let release;
+  const held = new Promise((r) => { release = r; });
+  await page.route('**/api/history*', async (r) => { await held; await r.continue(); });
   await page.goto('/history');
   await settle(page);
+  await expect(page.locator('#main')).toContainText('Loading…');
   await page.locator('#tour-btn').click();
   await expect(page.locator('#page-title')).toHaveText('Timeline');
+  const late = page.waitForResponse('**/api/history*');
+  release();
+  await late;
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => setTimeout(r, 50))));
+  await expect(page.locator('#page-title')).toHaveText('Timeline');
   await expect(card(page)).toBeVisible();
+  await page.unroute('**/api/history*');
   await page.context().close();
 });
 
