@@ -218,6 +218,20 @@ confirm_in_progress }`: applied, or a move request; 409 `stale` / `needs_confirm
 `GET inbox`, `POST inbox/read` · `GET|POST members`, `PATCH members/<email>`, `POST members/<email>/remove|restore`,
 `POST devices/<id>/revoke` · `GET ops/health` (Yondr Ops, `X-Ops-Token`, `{ ok, db_ms }` only).
 
+## The Yondr home (hub API)
+
+The Yondr home on overyondrdev.com shows the Brand Schedule's key dates to its members (overyondr-website-v1 handbook
+02 "Hub API"). The schedule answers two read-only calls for it (`src/hub.js`):
+
+- `GET /api/hub/summary`: `{ portal, role, unread, counts, needs_you, key_dates }`. `key_dates`: up to 6 milestones from
+  today on (next 120 days). `needs_you`: the member's unread inbox items (not device sign-ins). Anyone who isn't a
+  member gets `{ role: null }` and nothing about the schedule.
+- `GET /api/hub/search?q=`: up to 8 key dates and items by name, members only.
+
+Both are served **only** by the named entrypoint `Hub` (exported from `src/index.js`), which the Dev Portal Worker
+reaches over a service binding with `entrypoint: "Hub"`, forwarding the person's own `yondr_session` (staff only; a
+guest device is never forwarded or accepted). The public host answers 404 on `/api/hub/*`. Nothing is marked read.
+
 ## Secrets
 
 | Name | Where | What |
