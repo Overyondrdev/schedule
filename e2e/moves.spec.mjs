@@ -372,7 +372,7 @@ test('impact: a tiny move says only this item moves; the phone stacks it calmly'
   await page.locator('dialog.drawer').getByRole('button', { name: 'Move…' }).click();
   await page.locator('dialog.move-dlg[open]').getByRole('button', { name: 'A week later' }).click();
   await page.locator('dialog.move-dlg[open]').getByRole('button', { name: 'Continue' }).click();
-  await expect(page.locator('dialog.move-dlg .imp-box.gain')).toBeVisible();
+  await expect(page.locator('dialog.move-dlg[open] .imp-box.gain')).toBeVisible();
   const sideways2 = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
   expect(sideways2).toBeLessThanOrEqual(0);
   await ishot(page, '4-phone-gains-and-affects');
