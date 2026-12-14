@@ -77,7 +77,8 @@ if (/\sstyle=/i.test(html)) problems.push('public/index.html: no style="" attrib
 for (const f of files.filter((f) => f.startsWith('public/') && f.endsWith('.js'))) {
   const t = readFileSync(join(ROOT, f), 'utf8');
   if (/\sstyle="/i.test(t)) problems.push(`${f}: no style="" attributes in rendered markup (CSP); set el.style from code instead`);
-  if (/\.innerHTML\s*=(?!=)/.test(t) && f !== 'public/js/core.js') problems.push(`${f}: set markup with render() and the escaping html\`\` template (public/js/core.js)`);
+  // public/yondr-tour.js is the platform's tour (an unchanged copy, CI compares): its one innerHTML is a fixed template; text goes in with textContent.
+  if (/\.innerHTML\s*=(?!=)/.test(t) && f !== 'public/js/core.js' && f !== 'public/yondr-tour.js') problems.push(`${f}: set markup with render() and the escaping html\`\` template (public/js/core.js)`);
   if (/\beval\(|new Function\(/.test(t)) problems.push(`${f}: no eval / new Function (CSP)`);
 }
 
@@ -100,7 +101,7 @@ for (const f of files.filter((f) => /\.(m?js|json|jsonc|md|html|css|sql|yml|yaml
 // no 205TF font file anywhere in the repository or public/ (the repository is public). Both shared copies must be
 // unchanged copies of overyondr-website-v1 scripts/shared (CI also compares them byte for byte).
 for (const f of files) if (/(milling|205tf|exposure)[^/]*\.(otf|ttf|woff2?|eot)$/i.test(f)) problems.push(`${f}: licensed 205TF font files must never be in the repository (they are served from R2)`);
-for (const [f, src] of [['src/yondr-fonts.js', 'fonts.js'], ['public/yondr-type.css', 'yondr-type.css']]) {
+for (const [f, src] of [['src/yondr-fonts.js', 'fonts.js'], ['public/yondr-type.css', 'yondr-type.css'], ['public/yondr-tour.js', 'yondr-tour.js'], ['public/yondr-tour.css', 'yondr-tour.css']]) {
   if (!readFileSync(join(ROOT, f), 'utf8').includes(`Source of truth: overyondr-website-v1/scripts/shared/${src}`)) problems.push(`${f}: must be an unchanged copy of overyondr-website-v1/scripts/shared/${src}`);
 }
 // The signed-out pages (sign in, signed out, no access) keep the open-licence fonts: they must never name /fonts/.

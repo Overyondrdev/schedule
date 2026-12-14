@@ -41,6 +41,14 @@ jobs:
           curl -fsSL "$base/yondr-type.css" -o "$RUNNER_TEMP/yondr-type.css"
           cmp "$RUNNER_TEMP/fonts.js" src/yondr-fonts.js || { echo "src/yondr-fonts.js differs from overyondr-website-v1/scripts/shared/fonts.js"; exit 1; }
           cmp "$RUNNER_TEMP/yondr-type.css" public/yondr-type.css || { echo "public/yondr-type.css differs from overyondr-website-v1/scripts/shared/yondr-type.css"; exit 1; }
+      # The platform's one tour (handbook 13 "Tours"): unchanged copies, vendored (the Schedule doesn't use the UI kit).
+      - name: Tour copies match overyondr-website-v1 scripts/shared
+        run: |
+          base=https://raw.githubusercontent.com/Overyondrdev/overyondr-website-v1/main/scripts/shared
+          for f in yondr-tour.js yondr-tour.css; do
+            curl -fsSL "$base/$f" -o "$RUNNER_TEMP/$f"
+            cmp "$RUNNER_TEMP/$f" "public/$f" || { echo "public/$f differs from overyondr-website-v1/scripts/shared/$f"; exit 1; }
+          done
       - name: e2e/layout.mjs matches the platform's layout helper
         run: |
           curl -fsSL https://raw.githubusercontent.com/Overyondrdev/overyondr-website-v1/main/scripts/layout.mjs -o "$RUNNER_TEMP/layout.mjs"

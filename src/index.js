@@ -30,7 +30,7 @@ export { Hub } from './hub.js';
 import { serveFont } from './yondr-fonts.js';
 
 const PUBLIC_FILE = /^\/(robots\.txt|pages\.css|brand\/[\w./-]+)$/;
-const APP_FILE = /^\/(app\.(js|css)|yondr-type\.css|js\/[a-z-]+\.js|manifest\.webmanifest|icon\.svg)$/;
+const APP_FILE = /^\/(app\.(js|css)|yondr-(type|tour)\.css|yondr-tour\.js|js\/[a-z-]+\.js|manifest\.webmanifest|icon\.svg)$/;
 // auth.overyondrdev.com: the shared people picker (Members → add someone). Nothing else from another host.
 const PEOPLE = 'https://auth.overyondrdev.com';
 const CSP = `default-src 'none'; script-src 'self' ${PEOPLE}; style-src 'self'; img-src 'self' data:; font-src 'self'; ` +

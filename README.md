@@ -272,3 +272,21 @@ any file is served. Strict CSP: no inline scripts or styles; positions are set t
 - Email notifications (a round delivered, the morning a feedback day starts, a slipped date) and Slack: the in-app
   Inbox covers them for now. They need a `RESEND_API_KEY`.
 - The feedback widget isn't embedded: comments are built in, and a guest couldn't use the widget (it needs a Yondr session).
+
+## Tour
+
+The Schedule's tutorial (owner, 13 Dec 2026; handbook 13 "Tours"): `public/js/tour.js` on the platform's one tour, `public/yondr-tour.js` and `yondr-tour.css`. The Schedule doesn't use the UI kit, but those two files are self-contained (the kit's tokens when present, their own brand values otherwise), so they are **vendored unchanged** (CI compares them with overyondr-website-v1) rather than adapted: one tour, fixed in one place. Shown **once, on a person's first visit**, tracked by login in D1 (`tour_progress`, SCHEMA_VERSION 4; `GET`/`POST /api/tour`, `src/tour.js`); Skip and Escape count as seen; the **?** in the header replays it (from another page it opens the timeline first). The four steps keep the earlier tour's words.
+
+| # | Who | Title | Text |
+| --- | --- | --- | --- |
+| 1 | everyone | Change when | Drag a bar sideways to change when. |
+| 2 | everyone | Change the order | Drag a name up or down to change the order. Dates reflow. |
+| 3 | everyone | Open the details | Click any item to open details and comment. |
+| 4 | editors | Careful with live work | Items in progress ask you to confirm twice. |
+| 4 | everyone else | Moves become requests | Items in progress need the owner’s OK: your move becomes a request. |
+
+A new feature: a step with `since: TOUR_VERSION + 1` and a bumped `TOUR_VERSION` (people who saw the tour get a mini
+tour of only the new steps, once); `major: false` keeps it out of the full tour (put its text in Help). Staging resets
+empty `tour_progress`, so test people start fresh; the tour's end-to-end spec covers the first visit, Skip, replay, the
+mini tour after a version bump, a role step and the phone bottom card; other specs switch it off
+(`localStorage['yondr-tour.off'] = '1'`).

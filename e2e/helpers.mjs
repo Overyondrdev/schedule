@@ -37,8 +37,8 @@ export async function signInAs(context, email) {
 /** A new page signed in as this person (the people picker, another site, is answered here). */
 export async function pageAs(browser, email, { viewport = { width: 1280, height: 900 }, colorScheme = 'light', deviceScaleFactor = 1, tour = false, ...extra } = {}) {
   const context = await browser.newContext({ baseURL: BASE, viewport, colorScheme, deviceScaleFactor, ...extra, ...proxy });
-  // The first-visit tour (public/js/tour.js) is off unless a test asks for it.
-  if (!tour) await context.addInitScript(() => { try { localStorage.setItem('schedule-tour-v1', 'done'); } catch { /* none */ } });
+  // The first-visit tour (public/js/tour.js, the platform's yondr-tour.js) is off unless a test asks for it.
+  if (!tour) await context.addInitScript(() => { try { localStorage.setItem('yondr-tour.off', '1'); } catch { /* none */ } });
   await context.route(/https:\/\/auth\.overyondrdev\.com\/people-picker\.js/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
   if (email) await signInAs(context, email);
   const page = await context.newPage();

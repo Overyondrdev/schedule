@@ -7,7 +7,8 @@
 import { sleep } from './util.js';
 
 // Bump whenever SCHEMA or ADDED_COLUMNS change (test/schema.test.js fails until you do). It only ever goes up.
-export const SCHEMA_VERSION = 3;
+import { TOUR_TABLE } from './tour.js';
+export const SCHEMA_VERSION = 4; // 4: tour_progress (13 Dec 2026)
 
 export const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS schema_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL, updated_at TEXT NOT NULL)`,
@@ -186,6 +187,8 @@ export const SCHEMA = [
 
   // Seeds already imported (sha-256 of the file), so importing twice is a no-op.
   `CREATE TABLE IF NOT EXISTS imports (hash TEXT PRIMARY KEY, by_email TEXT NOT NULL, at TEXT NOT NULL, summary TEXT NOT NULL)`,
+  // The tour: which version each person has seen (src/tour.js, handbook 13 "Tours").
+  TOUR_TABLE,
 ];
 
 /** New nullable columns for existing tables: [table, column, type]. Added once, never removed. */
