@@ -248,9 +248,13 @@ export async function upgradeIfNeeded(db, { version = SCHEMA_VERSION, tries = 3,
   return { applied: true, version };
 }
 
-let ready = null;
-export function ensureSchema(db) {
-  if (!ready) ready = upgradeIfNeeded(db).catch((e) => { ready = null; throw e; });
-  return ready;
+// Remember only that the schema is done, never the promise: a promise made in one request can't be awaited by
+// another once the first request ends (workerd: "This promise was created by a request that has since ended"), so
+// a shared promise failed every request waiting on it whenever the first one was cancelled (17 Dec 2026).
+let ready = false;
+export async function ensureSchema(db) {
+  if (ready) return;
+  await upgradeIfNeeded(db);
+  ready = true;
 }
-export function resetSchemaCache() { ready = null; }
+export function resetSchemaCache() { ready = false; }
