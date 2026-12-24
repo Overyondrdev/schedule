@@ -21,7 +21,7 @@
     "e2e:staging": "E2E_TARGET=staging playwright test --config e2e/playwright.config.mjs"
   },
   "devDependencies": {
-    "@playwright/test": "^1.65.2",
-    "wrangler": "^4.170.0"
+    "@playwright/test": "^1.66.1",
+    "wrangler": "^4.176.0"
   }
 }
