@@ -35,8 +35,14 @@ export async function signInAs(context, email) {
 }
 
 /** A new page signed in as this person (the people picker, another site, is answered here). */
+// The day the tests run on (US Pacific). The sample library (src/sample.js) has fixed dates from December 2026 to
+// January 2027, so the tests pin "today": the server through the staging-only header (src/index.js), the browser by
+// freezing its clock. 16 Dec 2026 is the last day the suite passed unpinned.
+export const TODAY = '2026-12-16';
+export const PIN = { 'x-staging-today': TODAY };
 export async function pageAs(browser, email, { viewport = { width: 1280, height: 900 }, colorScheme = 'light', deviceScaleFactor = 1, tour = false, ...extra } = {}) {
-  const context = await browser.newContext({ baseURL: BASE, viewport, colorScheme, deviceScaleFactor, ...extra, ...proxy });
+  const context = await browser.newContext({ baseURL: BASE, viewport, colorScheme, deviceScaleFactor, ...extra, extraHTTPHeaders: { ...PIN, ...(extra.extraHTTPHeaders || {}) }, ...proxy });
+  await context.clock.setFixedTime(new Date(`${TODAY}T18:00:00Z`)); // 10:00 Pacific
   // The first-visit tour (public/js/tour.js, the platform's yondr-tour.js) is off unless a test asks for it.
   if (!tour) await context.addInitScript(() => { try { localStorage.setItem('yondr-tour.off', '1'); } catch { /* none */ } });
   await context.route(/https:\/\/auth\.overyondrdev\.com\/people-picker\.js/, (r) => r.fulfill({ status: 200, contentType: 'text/javascript', body: '' }));
