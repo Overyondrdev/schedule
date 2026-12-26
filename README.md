@@ -251,6 +251,11 @@ guest device is never forwarded or accepted). The public host answers 404 on `/a
 tests reset it and sign in as the fictional people with a CI key (`X-Staging-Key`; only its SHA-256 is stored).
 Owners make keys at `/__staging/`. Run them with `STAGING_TEST_SESSION_KEY=… E2E_CHROME=/usr/bin/google-chrome npm run e2e:staging`.
 
+**The tests run on a pinned day** (26 Dec 2026): the sample library has fixed dates from December 2026 to January 2027,
+so once real time passed them, moves and time-off tests failed. The end-to-end tests now pin "today" to
+`TODAY` in `e2e/helpers.mjs` (16 Dec 2026): the server through the header `x-staging-today` (read only when
+`STAGING = "1"`, in `src/index.js`), the browser by freezing its clock. Production ignores the header.
+
 ## Develop, test, deploy
 
 ```

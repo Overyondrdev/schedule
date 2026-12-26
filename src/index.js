@@ -10,6 +10,7 @@
 //   /fonts/*               the licensed brand fonts (Exposure, Milling) from R2, people with access only (./yondr-fonts.js)
 //   /__staging/*           the staging twin's tools (./staging.js); a plain 404 in production
 // Static files are bundled into the script (src/static.generated.js, from public/), so sign-in is checked first.
+import { setToday } from './clock.js';
 import { handleApi } from './api.js';
 import { accessFor, identify } from './auth.js';
 import { serveFile } from './files.js';
@@ -64,6 +65,9 @@ const asError = (e) => json({ error: e.message, ...e.extra }, e.status);
 
 export default {
   async fetch(request, env, ctx) {
+    // Staging only: the end-to-end tests pin "today" so the sample library's fixed dates don't expire (they failed on
+    // 25 Dec 2026 once the sample's December dates had passed). Production ignores the header (STAGING is never set there).
+    if (isStaging(env)) { const pin = request.headers.get('x-staging-today'); setToday(/^\d{4}-\d{2}-\d{2}$/.test(pin || '') ? pin : null); }
     const out = { renew: null };
     const res = await handle(request, env, ctx, out);
     // A guest's rolling session was renewed: the cookie's lifetime moves on with it.
